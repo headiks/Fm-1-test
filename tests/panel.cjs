@@ -53,12 +53,38 @@ const assert=require('node:assert/strict');
   await panel.getByRole('button',{name:'HOME',exact:true}).click({delay:180});
   await page.waitForTimeout(200);
   await panel.getByRole('button',{name:'SAVE',exact:true}).click({delay:180});await page.waitForTimeout(200);
+  // Pattern and arranger pages on the actual C framebuffer.
+  const seq=panel.getByRole('button',{name:'SEQ',exact:true});
+  for(let i=0;i<4;i++){await seq.click({delay:140});await page.waitForTimeout(140);}
+  const patterns=await image();
+  await panel.locator('.key').nth(1).click({delay:180});await page.waitForTimeout(250);
+  assert.notEqual(await image(),patterns,'pattern pad selects another C pattern');
+  const pat=await image();await seq.click({delay:180});await page.waitForTimeout(200);
+  assert.notEqual(await image(),pat,'song page differs from pattern grid');
+  const song=await image();
+  await panel.getByRole('button',{name:'SEL',exact:true}).click({delay:180});await page.waitForTimeout(200);
+  assert.notEqual(await image(),song,'SEL toggles song mode');
+  await seq.click({delay:180});await page.waitForTimeout(200);
+  const projects=await image();await frame.getByRole('slider',{name:'KNOB1',exact:true}).press('ArrowUp');await page.waitForTimeout(200);
+  assert.notEqual(await image(),projects,'project slot selection changes screen');
+  await panel.getByRole('button',{name:'SEL',exact:true}).click({delay:180});await page.waitForTimeout(200);
+  await page.locator('#mirror-status.ready').waitFor();
+  assert.ok(await page.locator('#screen-mirror').evaluate(c=>c.getContext('2d').getImageData(8,8,1,1).data[3]===255));
+  // Mirror must be the same framebuffer, compare RGB bytes at several coordinates.
+  assert.ok(await page.evaluate(()=>{
+    const a=document.getElementById('screen-mirror').getContext('2d').getImageData(0,0,240,240).data;
+    const c=document.getElementById('device-frame').contentDocument.getElementById('screen');
+    const copy=document.createElement('canvas');copy.width=copy.height=240;const ctx=copy.getContext('2d');ctx.drawImage(c,0,0,240,240);
+    const b=ctx.getImageData(0,0,240,240).data;
+    let same=0;for(let i=0;i<a.length;i+=40)if(a[i]===b[i]&&a[i+1]===b[i+1]&&a[i+2]===b[i+2])same++;
+    return same>a.length/40*.95;
+  }));
   await page.screenshot({path:'panel-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:'panel-mobile.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.ok(await page.locator('#device-scroll').evaluate(e=>e.scrollWidth>e.clientWidth));
   assert.deepEqual(errors,[]);
-  console.log('PASS actual C/WASM panel: power, 27 keys, 14 buttons, 8 knobs, encoder display update, key hold/release, playback and mobile');
+  console.log('PASS actual C/WASM panel: power, 27 keys, 14 buttons, 8 knobs, encoder display update, key hold/release, playback, patterns, song, projects, live mirror and mobile');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

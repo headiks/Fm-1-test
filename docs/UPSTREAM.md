@@ -9,3 +9,6 @@
 
 ## 0.2 control design
 Feature references: [Lunar manual / credits](https://ip2k.github.io/lunar-modulator/manual/14-credits-and-licences.html), [Lunar engines](https://github.com/ip2k/lunar-modulator/tree/main/engines), [Optimist](https://github.com/w0ts/optimist), [FOMA](https://github.com/konsumer/foma). DARK FM implements its own simple fixed-point ADSR, FM, LFO, FX, arp and sequencer extensions; no Lunar/Optimist source or assets were incorporated.
+
+## 0.3 arrangement and visual design
+References: [SLOOP control guide](https://les.audio/guides/m-vave-fm-1/firmware/sloop) (track overview and visualiser), [Elektron Digitakt manual](https://elektron.se/wp-content/uploads/2026/09/Digitakt-User-Manual_ENG_OS1.53_260909.pdf) (pattern occupancy, pending pattern change, chains). The color system, UI layout and C implementation are original DARK FM, no firmware assets copied.

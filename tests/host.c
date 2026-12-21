@@ -23,7 +23,8 @@ int32_t encoder(int e){int n=turns[e];turns[e]=0;return n;}
 int midi_read(uint8_t *s,uint8_t *d,uint8_t *v){(void)s;(void)d;(void)v;return 0;}
 int settings_load(void *p,uint32_t n){if(n!=flashlen)return -1;memcpy(p,flash,n);return 0;}
 int settings_save(const void *p,uint32_t n){assert(n<=sizeof(flash));memcpy(flash,p,n);flashlen=n;return 0;}
-void rect(int a,int b,int c,int d,uint16_t e){(void)a;(void)b;(void)c;(void)d;(void)e;}
+void rect(int a,int b,int c,int d,uint16_t e){assert(a>=0&&b>=0&&c>=0&&d>=0&&a+c<=240&&b+d<=240);(void)e;}
+void line(int a,int b,int c,int d,uint16_t e){assert(a>=0&&a<240&&b>=0&&b<240&&c>=0&&c<240&&d>=0&&d<240);(void)e;}
 int text(int a,int b,const char *c,uint16_t d,int e){(void)a;(void)b;(void)c;(void)d;(void)e;return 0;}
 void format_int(char *b,int32_t n){snprintf(b,12,"%d",n);}
 int32_t sine(uint32_t p){return (int32_t)(32767*sin((double)p*6.283185307179586/4294967296.0));}
@@ -62,6 +63,44 @@ static void check_controls(void){
  validate();panic=1;energy();for(int i=0;i<NV;i++)post(1,1,50+i,127,1);for(int j=0;j<100;j++)energy();
  puts("PASS: all panel buttons, seven encoders, ADSR, filter, FM, effects, arp note lifecycle, track and step edits, save/restore, patch reset, bounds");
 }
+static void boundary(void){count=0;seq_step=0;seq_started=1;energy();}
+static void check_projects(void){
+ press(BTN_HOME);project_open(0);edit_pattern=0;active_pattern=0;project.pat[1].bars=1;project.pat[2].bars=1;
+ page=SEQ;bank=3;turn(ENC_KNOB1,1);assert(edit_pattern==1&&active_pattern==1);
+ // Editing a different pattern does not change playing pattern; pad launch is quantized.
+ press(BTN_PLAY);energy();assert(active_pattern==1);
+ turn(ENC_KNOB1,1);assert(edit_pattern==2&&active_pattern==1);
+ kp=1u<<2;tick();assert(queued_pattern==2&&active_pattern==1);
+ boundary();assert(active_pattern==2&&queued_pattern==NONE);
+ press(BTN_HOME);energy();page=SEQ;bank=3;copy_target=5;pattern_action=1;press(BTN_SEL);
+ assert(project.pat[5].note[0][0]==edit.note[0][0]&&project.pat[5].tr[2].mute==edit.tr[2].mute);
+ pattern_action=2;press(BTN_SEL);assert(!populated(&project.pat[2])&&populated(&project.pat[5]));
+ // 2 bars x 2 repeats followed by a one-bar second clip, then loop.
+ project.chain_len=2;project.chain[0]=5;project.chain[1]=0;project.repeats[0]=2;project.repeats[1]=1;project.pat[5].bars=2;
+ page=SEQ;bank=4;song_mode=0;press(BTN_SEL);assert(song_mode);press(BTN_PLAY);energy();
+ assert(active_pattern==5&&song_pos==0&&bar_view==0);
+ boundary();assert(active_pattern==5&&bar_view==1);
+ boundary();assert(active_pattern==5&&repeat_view==1&&bar_view==0);
+ boundary();assert(active_pattern==5&&bar_view==1);
+ boundary();assert(active_pattern==0&&song_pos==1);
+ boundary();assert(active_pattern==5&&song_pos==0);
+ int old=project.chain_len;turn(ENC_KNOB4,1);assert(project.chain_len==old);
+ press(BTN_HOME);energy();
+ // Slot copy, isolation, per-project tempo, persistence and v2 migration.
+ bpm=123;page=SEQ;bank=5;project_target=1;project_action=1;press(BTN_SEL);
+ assert(project_id==1&&bpm==123&&projects[1].pat[5].bars==2);
+ projects[1].pat[5].note[0][0]=77;assert(projects[0].pat[5].note[0][0]!=77);
+ bpm=151;press(BTN_SAVE);assert(saved_status==1&&flashlen==sizeof(Settings));
+ projects[1].pat[5].note[0][0]=0;restore();assert(project_id==1&&bpm==151&&projects[1].pat[5].note[0][0]==77);
+ project_target=0;project_action=0;press(BTN_SEL);assert(project_id==0&&bpm==123);
+ // all displays, extreme parameters and graph bounds
+ for(int p=0;p<=SMP;p++){page=p;for(bank=0;bank<banks();bank++)draw();}
+ LegacySettings old_data={.magic=0x44464d32,.tempo=91,.preset=4};
+ for(int i=0;i<PRESET_COUNT;i++)old_data.patch[i]=patches[i];
+ for(int t=0;t<TRACKS;t++){old_data.track[t]=(Track){16,75,100,127,0};old_data.pt[t]=default_sounds[t];for(int i=0;i<STEPS;i++)old_data.vel[t][i]=100;}
+ old_data.pat[0][0]=63;settings_save(&old_data,sizeof(old_data));restore();assert(project_id==0&&bpm==91&&notes[0][0]==63&&selected==4);
+ printf("PASS: %d projects x %d patterns; beat-boundary launch, chain bars/repeats/loop, copy/clear, isolation, migration, all display bounds; settings %zu/%u bytes\n",PROJECTS,PATTERNS,sizeof(Settings),SETTINGS_MAX);
+}
 int main(void){
  setup();
  assert(PRESET_COUNT==49);
@@ -80,4 +119,5 @@ int main(void){
  for(int i=0;i<300;i++){post(1,1,60,100,0);}energy();assert(rd==wr);
  now=100;loop();puts("PASS: 48 presets, release, clipping, sample capture/playback, sequencer, queue overflow");
  check_controls();
+ check_projects();
 }

@@ -4,6 +4,10 @@
 #define NV 12
 #define TRACKS 4
 #define STEPS 16
+#define PATTERNS 16
+#define PROJECTS 3
+#define CHAIN_MAX 16
+#define NONE 255
 #define SAMPLE_CAP 44100u
 #define DELAY_CAP 11025u
 #define Q 32767
@@ -26,8 +30,22 @@ static void update_rates(int i){
  envelope_rates[i][1]=8388352u/(1+p->decay*44);if(!envelope_rates[i][1])envelope_rates[i][1]=1;
  envelope_rates[i][2]=8388352u/(1+p->release*44);if(!envelope_rates[i][2])envelope_rates[i][2]=1;
 }
-static Track tracks[TRACKS];
-static volatile uint8_t velocity[TRACKS][STEPS], swing=0, step_cursor, base_note=53;
+typedef struct {Track tr[TRACKS];uint8_t note[TRACKS][STEPS],vel[TRACKS][STEPS],sound[TRACKS],bars;} Pattern;
+typedef struct {Pattern pat[PATTERNS];uint8_t chain[CHAIN_MAX],repeats[CHAIN_MAX],chain_len,song,saved_pattern,swing;uint16_t tempo;} Project;
+static Project projects[PROJECTS];
+static volatile uint8_t project_id, edit_pattern, active_pattern, queued_pattern=NONE, song_mode, song_pos, bar_view, repeat_view;
+static volatile uint8_t swing=0, step_cursor, base_note=53;
+static uint8_t chain_cursor, copy_target=1, pattern_action, project_target, project_action;
+#define project (projects[project_id])
+#define edit (project.pat[edit_pattern])
+#define tracks (edit.tr)
+#define notes (edit.note)
+#define velocity (edit.vel)
+#define track_preset (edit.sound)
+static volatile uint8_t scope_pos, meter_l,meter_r, voice_meter, track_playhead[TRACKS], track_hit[TRACKS];
+static volatile int16_t scope[96];
+static uint8_t scope_div;
+static uint8_t bar_count, chain_repeat, seq_started;
 static volatile uint8_t delay_time=50, feedback=42, master_drive, width=64, crush, downsample=1, tremolo, trem_rate=4;
 static uint32_t effect_phase;static uint8_t hold_count;static int32_t held_sample;
 static volatile uint8_t live_vel=100, transpose=12, backlight=1;
@@ -44,8 +62,8 @@ static uint8_t page,bank;
 static const char *engines[]={"FLUTE","BOW","CELLO","REED","PIANO","BASS","PAD","BELL","KICK","SNARE","HAT","NOISE","SAMPLE"};
 static const char *pages[]={"HOME","EDIT","ENV","LFO","FX","GLOBAL","ARP","SEQ","SAMPLE"};
 static volatile uint16_t bpm=88;
-static volatile uint8_t track_preset[TRACKS]={32,36,40,20};
-static volatile uint8_t notes[TRACKS][STEPS]={
+static const uint8_t default_sounds[TRACKS]={32,36,40,20};
+static const uint8_t default_notes[TRACKS][STEPS]={
  {36,0,0,0,0,0,36,0,36,0,0,36,0,0,0,0},
  {0,0,0,0,38,0,0,0,0,0,0,0,38,0,0,0},
  {42,0,42,0,42,0,42,42,42,0,42,0,42,0,42,0},
@@ -148,6 +166,25 @@ static uint8_t arp_note(void){
  else if(arp_order==3)ix=(int)((uint32_t)(noise()+32768)%total);
  return (uint8_t)clamp(sorted[ix%arp_count]+12*(ix/arp_count),0,127);
 }
+static void activate_pattern(uint8_t p){
+ active_pattern=p;bar_count=0;bar_view=0;
+ for(int t=0;t<TRACKS;t++){off_track(32+t);track_step[t]=0;gate_count[t]=0;}
+}
+static void transport_start(void){
+ count=0;seq_step=0;seq_started=0;song_pos=0;chain_repeat=0;repeat_view=0;queued_pattern=NONE;
+ activate_pattern(song_mode?project.chain[0]:edit_pattern);
+}
+static void pattern_boundary(void){
+ if(queued_pattern!=NONE){uint8_t q=queued_pattern;queued_pattern=NONE;activate_pattern(q);chain_repeat=0;repeat_view=0;return;}
+ if(++bar_count<project.pat[active_pattern].bars){bar_view=bar_count;return;}
+ bar_count=0;bar_view=0;
+ if(song_mode){
+  if(++chain_repeat>=project.repeats[song_pos]){
+   chain_repeat=0;song_pos=(song_pos+1)%project.chain_len;
+  }
+  repeat_view=chain_repeat;activate_pattern(project.chain[song_pos]);
+ }else activate_pattern(active_pattern);
+}
 void audio(int32_t *out,uint32_t frames){
  if(panic||arp_was_on!=arp_on){for(int i=0;i<NV;i++)voice[i].active=0;rd=wr;panic=0;arp_count=0;arp_last=-1;arp_index=0;arp_countdown=0;}
  arp_was_on=arp_on;
@@ -158,9 +195,10 @@ void audio(int32_t *out,uint32_t frames){
 #if FOMA_USB_AUDIO
  const int32_t *in=audio_in();
 #endif
- if(play&&!was_play){count=0;seq_step=0;for(int t=0;t<TRACKS;t++)track_step[t]=0;}
- if(!play&&was_play){for(int t=0;t<TRACKS;t++){off_track(32+t);gate_count[t]=0;}}
+ if(play&&!was_play)transport_start();
+ if(!play&&was_play){for(int t=0;t<TRACKS;t++){off_track(32+t);gate_count[t]=0;track_hit[t]=0;}}
  was_play=play;
+ uint32_t peak_l=0,peak_r=0;
  for(uint32_t f=0;f<frames;f++){
 #if FOMA_USB_AUDIO
   if(capture&&in&&sample_len<SAMPLE_CAP){if(!(decim++&1))samples[sample_len++]=(int16_t)clamp((in[f*2]+in[f*2+1])/2,-32767,32767);}
@@ -175,13 +213,15 @@ void audio(int32_t *out,uint32_t frames){
   if(play){
    for(int t=0;t<TRACKS;t++)if(gate_count[t]&&!--gate_count[t])off_track(32+t);
    if(count==0){uint8_t st=seq_step;step_view=st;
+    if(st==0){if(seq_started)pattern_boundary();seq_started=1;}
+    const Pattern *p=&project.pat[active_pattern];
     uint32_t beat=(SAMPLE_RATE*60u)/(4u*bpm);
     count=beat+(st&1?-(int32_t)(beat*swing/100):(int32_t)(beat*swing/100));
     for(int t=0;t<TRACKS;t++){
-     off_track(32+t);uint8_t ts=track_step[t]%tracks[t].length,nt=notes[t][ts];
+     off_track(32+t);uint8_t ts=track_step[t]%p->tr[t].length,nt=p->note[t][ts];track_playhead[t]=ts;track_hit[t]=0;
      seq_rng^=seq_rng<<13;seq_rng^=seq_rng>>17;seq_rng^=seq_rng<<5;
-     if(nt&&!tracks[t].mute&&seq_rng%100<tracks[t].chance){on(32+t,nt,velocity[t][ts]*tracks[t].level/127,track_preset[t]);gate_count[t]=count*tracks[t].gate/100;}
-     track_step[t]=(ts+1)%tracks[t].length;
+     if(nt&&!p->tr[t].mute&&seq_rng%100<p->tr[t].chance){on(32+t,nt,p->vel[t][ts]*p->tr[t].level/127,p->sound[t]);gate_count[t]=count*p->tr[t].gate/100;track_hit[t]=p->vel[t][ts];}
+     track_step[t]=(ts+1)%p->tr[t].length;
     }
     seq_step=(st+1)&15;
    }count--;
@@ -200,6 +240,11 @@ void audio(int32_t *out,uint32_t frames){
   int32_t l=clip_q(dry+wet*fx/128)*mix/128;
   int32_t r=clip_q(dry+wet*fx*(128-width)/16384)*mix/128;
   out[f*2]+=l;out[f*2+1]+=r;
+  uint32_t al=l<0?-l:l,ar=r<0?-r:r;if(al>peak_l)peak_l=al;if(ar>peak_r)peak_r=ar;
+  if(++scope_div==16){scope_div=0;scope[scope_pos]=(int16_t)l;if(++scope_pos==96)scope_pos=0;}
  }
+ uint8_t ml=peak_l>>8,mr=peak_r>>8;
+ meter_l=ml>meter_l?ml:(meter_l>1?meter_l-1:0);meter_r=mr>meter_r?mr:(meter_r>1?meter_r-1:0);
+ uint8_t voices=0;for(int i=0;i<NV;i++)voices+=voice[i].active;voice_meter=voices;
 }
 #include "controls.h"
