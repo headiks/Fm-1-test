@@ -33,6 +33,26 @@ const assert=require('node:assert/strict');
   assert.notEqual(await image(),before,'PLAY button must affect firmware');
   await panel.getByRole('button',{name:'HOME',exact:true}).click({delay:200});
   await page.waitForTimeout(250);
+  // Each menu and its parameters must render through the C/WASM path.
+  for(const name of ['EDIT','ENV','LFO','FX','GLO','ARP','SEQ']){
+    await panel.getByRole('button',{name,exact:true}).click({delay:180});
+    await page.waitForTimeout(200);
+    const menu=await image();
+    const k=frame.getByRole('slider',{name:'KNOB4',exact:true});
+    await k.press('ArrowDown');await k.press('ArrowUp');await k.press('ArrowUp');
+    await page.waitForTimeout(250);
+    assert.notEqual(await image(),menu,name+' K4 changes firmware screen');
+    await panel.getByRole('button',{name:'HOME',exact:true}).click({delay:180});
+    await page.waitForTimeout(150);
+  }
+  await panel.getByRole('button',{name:'REC',exact:true}).click({delay:180});
+  await page.waitForTimeout(200);
+  const rec=await image();
+  await panel.locator('.key').nth(1).click({delay:180});await page.waitForTimeout(200);
+  assert.notEqual(await image(),rec,'REC toggles step on C screen');
+  await panel.getByRole('button',{name:'HOME',exact:true}).click({delay:180});
+  await page.waitForTimeout(200);
+  await panel.getByRole('button',{name:'SAVE',exact:true}).click({delay:180});await page.waitForTimeout(200);
   await page.screenshot({path:'panel-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:'panel-mobile.png',fullPage:true});

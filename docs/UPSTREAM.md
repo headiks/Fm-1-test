@@ -6,3 +6,6 @@
 - [Optimist](https://github.com/w0ts/optimist): GPL-3.0-only, some radio code dual licensed, assets separately licensed. Inspiration for modular design; not bundled.
 - `tests/include/fm1.h`: exact FOMA public header at pin above, GPL-3.0-only; host tests use stubs and do not simulate board hardware. Full upstream source and notices are staged alongside the WASM if compilation succeeds.
 - Project code and sound parameters are original; no copied musical compositions or recordings.
+
+## 0.2 control design
+Feature references: [Lunar manual / credits](https://ip2k.github.io/lunar-modulator/manual/14-credits-and-licences.html), [Lunar engines](https://github.com/ip2k/lunar-modulator/tree/main/engines), [Optimist](https://github.com/w0ts/optimist), [FOMA](https://github.com/konsumer/foma). DARK FM implements its own simple fixed-point ADSR, FM, LFO, FX, arp and sequencer extensions; no Lunar/Optimist source or assets were incorporated.

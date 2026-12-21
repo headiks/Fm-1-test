@@ -7,12 +7,42 @@
 #define SAMPLE_CAP 44100u
 #define DELAY_CAP 11025u
 #define Q 32767
-typedef struct { uint32_t phase,inc,age,pos; int32_t env,vel,lp; uint16_t attack,release; uint8_t id,note,preset,releasing,active; } Voice;
+typedef struct {
+ uint16_t attack,decay,release;
+ uint8_t engine,bright,mod,vib,noise,drive,sustain,cutoff,resonance,ratio,lfo_rate,lfo_wave,lfo_target,level;
+} Patch;
+typedef struct {uint8_t length,gate,chance,level,mute;} Track;
+typedef struct { uint32_t phase,inc,age,pos; int32_t env,vel,lp,z; uint8_t id,note,preset,releasing,active,stage; } Voice;
 typedef struct { uint8_t kind,id,note,vel,preset; } Event;
 static Voice voice[NV];
 static Event queue[128];
 static volatile uint8_t wr,rd;
 static volatile uint8_t panic, play, capture, clear_sample, selected, step_view, fx, mix=70, current_track;
+static Patch patches[PRESET_COUNT];
+static uint32_t envelope_rates[PRESET_COUNT][3];
+static void update_rates(int i){
+ Patch *p=&patches[i];
+ envelope_rates[i][0]=8388352u/(1+p->attack*44);if(!envelope_rates[i][0])envelope_rates[i][0]=1;
+ envelope_rates[i][1]=8388352u/(1+p->decay*44);if(!envelope_rates[i][1])envelope_rates[i][1]=1;
+ envelope_rates[i][2]=8388352u/(1+p->release*44);if(!envelope_rates[i][2])envelope_rates[i][2]=1;
+}
+static Track tracks[TRACKS];
+static volatile uint8_t velocity[TRACKS][STEPS], swing=0, step_cursor, base_note=53;
+static volatile uint8_t delay_time=50, feedback=42, master_drive, width=64, crush, downsample=1, tremolo, trem_rate=4;
+static uint32_t effect_phase;static uint8_t hold_count;static int32_t held_sample;
+static volatile uint8_t live_vel=100, transpose=12, backlight=1;
+static volatile uint8_t arp_on, arp_order, arp_rate=2, arp_oct=1, arp_gate=65;
+static volatile uint8_t sample_start, sample_end=100, sample_reverse, sample_level=100;
+static uint8_t arp_keys[27], arp_count, arp_index;
+static uint32_t arp_countdown, arp_release, gate_count[TRACKS];
+static uint8_t track_step[TRACKS];
+static uint32_t seq_rng=0x12345678;
+static int arp_last=-1;
+static uint8_t arp_was_on;
+enum {HOME,EDIT,ENV,LFO,FX,GLO,ARP,SEQ,SMP};
+static uint8_t page,bank;
+static const char *engines[]={"FLUTE","BOW","CELLO","REED","PIANO","BASS","PAD","BELL","KICK","SNARE","HAT","NOISE","SAMPLE"};
+static const char *pages[]={"HOME","EDIT","ENV","LFO","FX","GLOBAL","ARP","SEQ","SAMPLE"};
 static volatile uint16_t bpm=88;
 static volatile uint8_t track_preset[TRACKS]={32,36,40,20};
 static volatile uint8_t notes[TRACKS][STEPS]={
@@ -47,25 +77,30 @@ static void on(uint8_t id,uint8_t note,uint8_t vel,uint8_t preset){
  if(note>127||preset>=PRESET_COUNT||!vel)return;
  int k=0;
  for(int i=0;i<NV;i++){if(!voice[i].active){k=i;break;}if(voice[i].env<voice[k].env || (voice[i].env==voice[k].env&&voice[i].age>voice[k].age))k=i;}
- const Preset *p=&presets[preset];
- voice[k]=(Voice){.inc=note_inc(note),.vel=(int32_t)vel*258,.id=id,.note=note,.preset=preset,.attack=(uint16_t)clamp(32768/(1+p->attack*44),1,32767),.release=(uint16_t)clamp(32768/(1+p->release*44),1,32767),.active=1};
+ voice[k]=(Voice){.inc=note_inc(note),.vel=(int32_t)vel*258,.id=id,.note=note,.preset=preset,.active=1};
 }
 static int32_t render(Voice *v){
- const Preset *p=&presets[v->preset];
+ const Patch *p=&patches[v->preset];
  uint32_t a=v->age++, ph=v->phase;
- if(v->releasing)v->env-=v->release;else v->env=clamp(v->env+v->attack,0,Q);
+ int sustain=p->sustain*258*256;
+ if(v->releasing)v->env-=(int32_t)envelope_rates[v->preset][2];
+ else if(!v->stage){v->env=clamp(v->env+(int32_t)envelope_rates[v->preset][0],0,Q*256);if(v->env==Q*256)v->stage=1;}
+ else if(v->env>sustain)v->env=clamp(v->env-(int32_t)envelope_rates[v->preset][1],sustain,Q*256);
+ else v->env=sustain;
  if(v->env<=0&&v->releasing){v->active=0;return 0;}
  uint32_t inc=v->inc;
- if(p->vib){int32_t lfo=sine(a*486957u); int32_t bend=mul(lfo,p->vib*50);int32_t delta=mul((int32_t)(inc>>8),bend)*8;inc+=(uint32_t)delta;}
+ uint32_t lph=a*(uint32_t)(p->lfo_rate+1)*97391u;
+ int32_t lfo=p->lfo_wave==1?sq(lph):p->lfo_wave==2?saw(lph):sine(lph);
+ if(p->vib&&p->lfo_target==0){int32_t bend=mul(lfo,p->vib*70);int32_t delta=mul((int32_t)(inc>>8),bend)*8;inc+=(uint32_t)delta;}
  if(p->engine==KICK)inc=note_inc(28)+(a<3500u? (3500u-a)*18000u:0);
  if(p->engine==BASS&&a<1500u)inc+=(1500u-a)*6000u;
  v->phase+=inc;
- int32_t s=sine(ph),n=noise(),x=0, b=p->bright;
+ int32_t s=sine(ph+(uint32_t)(sine(ph*(uint32_t)p->ratio)*p->mod*64)),n=noise(),x=0, b=p->bright;
  switch(p->engine){
  case FLUTE:x=s+mul(sine(ph*2u),b*115)+mul(sine(ph*3u),b*40);break;
  case BOW: case CELLO:x=s/2+sine(ph*2u)/4+mul(sine(ph*3u),b*110)+mul(sine(ph*4u),b*70)+mul(sine(ph*5u),b*60)+mul(sine(ph*7u),b*45);break;
  case REED:x=s/2+mul(sq(ph),b*190)+sine(ph*3u)/5+sine(ph+(uint32_t)(a*15000u))/4;break;
- case PIANO:x=s+mul(sine(ph*2u),b*120)+mul(sine(ph*3u+(uint32_t)(sine(ph)*p->mod*128)),b*120);if(a>2200u){v->env-=v->env>5000?6:1;if(v->env<0)v->env=0;}break;
+ case PIANO:x=s+mul(sine(ph*2u),b*120)+mul(sine(ph*3u+(uint32_t)(sine(ph)*p->mod*128)),b*120);break;
  case BASS:x=s+mul(saw(ph),b*170)+mul(sine(ph*2u),p->mod*115);break;
  case PAD:x=s/2+sine(ph+(uint32_t)(a*27000u))/3+sine(ph-(uint32_t)(a*21000u))/3+mul(sine(ph*3u),b*60);break;
  case BELL:x=sine(ph+(uint32_t)(sine(ph*3u)*p->mod*256))/2+sine(ph*7u)/4+sine(ph*5u)/5;break;
@@ -74,109 +109,92 @@ static int32_t render(Voice *v){
  case HAT:x=(n-v->lp)/2+mul(sq(ph*11u)^sq(ph*7u),b*60);break;
  case NOISE:x=n/2+mul(sine(ph*13u),p->mod*140);break;
  case SAMPLE: {
-   uint32_t idx=v->pos>>16;
-   if(idx>=sample_len||capture){v->active=0;return 0;}
-   x=samples[idx];uint32_t rate=(note_inc(v->note)>>5)/(note_inc(60)>>21);
+   uint32_t start=sample_len*sample_start/100,end=sample_len*sample_end/100,idx=v->pos>>16;
+   if(end<=start||idx>=end-start||capture){v->active=0;return 0;}
+   x=samples[sample_reverse?end-1-idx:start+idx]*sample_level/100;
+   uint32_t rate=(v->inc>>5)/(note_inc(60)>>21);
    v->pos+=clamp(rate/2,1,262144);
    break;
  }
  }
  if(p->engine!=NOISE&&p->engine!=HAT&&p->engine!=SNARE)x+=mul(n,p->noise*100);
- int coef=clamp(1100+b*200,1000,30000);
- v->lp+=mul(clamp(x-v->lp,-65535,65535)/2,coef)*2;
+ int coef=clamp(800+b*70+p->cutoff*155+(p->lfo_target==2?mul(lfo,p->vib*90):0),400,30000);
+ int32_t res=mul(clamp(v->lp-v->z,-Q,Q),p->resonance*180);
+ v->z=v->lp;v->lp=clamp(v->lp+mul(clamp(x-v->lp+res,-65535,65535)/2,coef)*2,-Q,Q);
  x=v->lp;
+ if(p->lfo_target==1)x=mul(x,Q-mul((lfo+Q)/2,p->vib*220));
  if(p->engine==PIANO||p->engine==BELL||p->engine==KICK||p->engine==SNARE||p->engine==HAT){
   uint32_t life=(uint32_t)p->release*44u+100u;
   if(a>=life){v->active=0;return 0;}
-  x=mul(clamp(x,-Q,Q),(int32_t)((life-a)*Q/life));
+  x=mul(clamp(x,-Q,Q),(int32_t)((life-a)*256u/life*127u));
  }
  x=clamp(x,-Q,Q);x=clamp(x+x*p->drive/64,-Q,Q);
- return mul(mul(x,v->env),v->vel);
+ return mul(mul(mul(x,v->env/256),v->vel),p->level*258);
+}
+static void arp_event(Event e){
+ if(e.kind){for(int i=0;i<arp_count;i++)if(arp_keys[i]==e.note)return;if(arp_count<27)arp_keys[arp_count++]=e.note;}
+ else for(int i=0;i<arp_count;i++)if(arp_keys[i]==e.note){arp_keys[i]=arp_keys[--arp_count];break;}
+}
+static uint8_t arp_note(void){
+ uint8_t sorted[27];for(int i=0;i<arp_count;i++){int j=i;while(j&&sorted[j-1]>arp_keys[i]){sorted[j]=sorted[j-1];j--;}sorted[j]=arp_keys[i];}
+ int total=arp_count*arp_oct, ix=arp_index++%total;
+ if(arp_order==1)ix=total-1-ix;
+ else if(arp_order==2&&total>1){ix=(arp_index-1)%(total*2-2);if(ix>=total)ix=total*2-2-ix;}
+ else if(arp_order==3)ix=(int)((uint32_t)(noise()+32768)%total);
+ return (uint8_t)clamp(sorted[ix%arp_count]+12*(ix/arp_count),0,127);
 }
 void audio(int32_t *out,uint32_t frames){
- if(panic){for(int i=0;i<NV;i++)voice[i].active=0;rd=wr;panic=0;}
- while(rd!=wr){__asm__ volatile("":::"memory");Event e=queue[rd];rd=(rd+1)&127;if(e.kind)on(e.id,e.note,e.vel,e.preset);else off(e.id,e.note);}
+ if(panic||arp_was_on!=arp_on){for(int i=0;i<NV;i++)voice[i].active=0;rd=wr;panic=0;arp_count=0;arp_last=-1;arp_index=0;arp_countdown=0;}
+ arp_was_on=arp_on;
+ while(rd!=wr){__asm__ volatile("":::"memory");Event e=queue[rd];rd=(rd+1)&127;if(arp_on&&e.id==1)arp_event(e);else if(e.kind)on(e.id,e.note,e.vel,e.preset);else off(e.id,e.note);}
  if(clear_sample){sample_len=0;clear_sample=0;}
  if(capture&&!was_capture){sample_len=0;decim=0;}
  was_capture=capture;
 #if FOMA_USB_AUDIO
  const int32_t *in=audio_in();
 #endif
- if(play&&!was_play){count=0;seq_step=0;}
- if(!play&&was_play){for(int t=0;t<TRACKS;t++)off_track(32+t);}
+ if(play&&!was_play){count=0;seq_step=0;for(int t=0;t<TRACKS;t++)track_step[t]=0;}
+ if(!play&&was_play){for(int t=0;t<TRACKS;t++){off_track(32+t);gate_count[t]=0;}}
  was_play=play;
  for(uint32_t f=0;f<frames;f++){
 #if FOMA_USB_AUDIO
   if(capture&&in&&sample_len<SAMPLE_CAP){if(!(decim++&1))samples[sample_len++]=(int16_t)clamp((in[f*2]+in[f*2+1])/2,-32767,32767);}
 #endif
+  if(arp_on){
+   if(arp_release&&!--arp_release&&arp_last>=0){off(31,arp_last);arp_last=-1;}
+   if(!arp_count){if(arp_last>=0)off(31,arp_last);arp_last=-1;arp_countdown=0;arp_index=0;}
+   else if(!arp_countdown){if(arp_last>=0)off(31,arp_last);arp_last=arp_note();on(31,arp_last,live_vel,selected);
+    static const uint8_t divs[]={1,2,4,8};arp_countdown=SAMPLE_RATE*60u/(bpm*divs[arp_rate]);arp_release=arp_countdown*arp_gate/100;}
+   if(arp_countdown)arp_countdown--;
+  }
   if(play){
+   for(int t=0;t<TRACKS;t++)if(gate_count[t]&&!--gate_count[t])off_track(32+t);
    if(count==0){uint8_t st=seq_step;step_view=st;
-    for(int t=0;t<TRACKS;t++){off_track(32+t);uint8_t nt=notes[t][st];if(nt)on(32+t,nt,100,track_preset[t]);}
-    seq_step=(st+1)&15;count=(SAMPLE_RATE*60u)/(4u*bpm);
+    uint32_t beat=(SAMPLE_RATE*60u)/(4u*bpm);
+    count=beat+(st&1?-(int32_t)(beat*swing/100):(int32_t)(beat*swing/100));
+    for(int t=0;t<TRACKS;t++){
+     off_track(32+t);uint8_t ts=track_step[t]%tracks[t].length,nt=notes[t][ts];
+     seq_rng^=seq_rng<<13;seq_rng^=seq_rng>>17;seq_rng^=seq_rng<<5;
+     if(nt&&!tracks[t].mute&&seq_rng%100<tracks[t].chance){on(32+t,nt,velocity[t][ts]*tracks[t].level/127,track_preset[t]);gate_count[t]=count*tracks[t].gate/100;}
+     track_step[t]=(ts+1)%tracks[t].length;
+    }
+    seq_step=(st+1)&15;
    }count--;
   }
   int32_t sum=0;for(int i=0;i<NV;i++)if(voice[i].active)sum+=render(&voice[i])/5;
-  int32_t dry=clamp(sum,-Q,Q);int32_t wet=delay[delay_pos];
-  delay[delay_pos]=(int16_t)clamp(dry/2+wet/3,-Q,Q);if(++delay_pos>=DELAY_CAP)delay_pos=0;
-  /* Keep division power-of-two and clamp before master scaling; avoids PI32v2 ROM-range constants from saturation folding. */
-  int32_t mixed=clamp(dry+wet*fx/128,-Q,Q);
-  int32_t y=mixed*mix/128;
-  out[f*2]+=y;out[f*2+1]+=y;
+  int32_t dry=clamp(sum,-Q,Q);
+  dry=clamp(dry+dry*master_drive/64,-Q,Q);
+  if(!hold_count){held_sample=(dry/(1<<crush))*(1<<crush);hold_count=downsample;}
+  hold_count--;dry=held_sample;
+  effect_phase+=(uint32_t)(trem_rate+1)*97391u;
+  if(tremolo)dry=mul(dry,Q-mul((sine(effect_phase)+Q)/2,tremolo*220));
+  uint32_t distance=1+(uint32_t)delay_time*(DELAY_CAP-1)/100;
+  uint32_t tap=delay_pos+DELAY_CAP-distance;if(tap>=DELAY_CAP)tap-=DELAY_CAP;
+  int32_t wet=delay[tap];
+  delay[delay_pos]=(int16_t)clamp(dry/2+wet*feedback/128,-Q,Q);if(++delay_pos>=DELAY_CAP)delay_pos=0;
+  int32_t l=clamp(dry+wet*fx/128,-Q,Q)*mix/128;
+  int32_t r=clamp(dry+wet*fx*(128-width)/16384,-Q,Q)*mix/128;
+  out[f*2]+=l;out[f*2+1]+=r;
  }
 }
-typedef struct {uint32_t magic;uint8_t pat[TRACKS][STEPS],pt[TRACKS];uint16_t tempo;uint8_t preset,fx,mix;} Settings;
-static void save(void){
- if(play||capture||keys())return;
- panic=1;Settings s={.magic=0x44464d31,.tempo=bpm,.preset=selected,.fx=fx,.mix=mix};
- for(int t=0;t<TRACKS;t++){s.pt[t]=track_preset[t];for(int i=0;i<STEPS;i++)s.pat[t][i]=notes[t][i];}
- settings_save(&s,sizeof(s));
-}
-static void draw(void){
- char b[12];uint16_t accent=RGB(240,110,86),muted=RGB(136,146,153);
- rect(0,0,240,240,RGB(14,17,20));text(12,9,"DARK FM",accent,FONT_BIG);
- text(12,51,presets[selected].name,WHITE,FONT_SMALL);
- format_int(b,bpm);text(12,76,b,WHITE,FONT_SMALL);text(47,76,"BPM",muted,FONT_SMALL);
- text(145,76,play?"PLAY":"STOP",accent,FONT_SMALL);
- for(int t=0;t<TRACKS;t++){int y=106+t*23;format_int(b,t+1);text(8,y,b,t==current_track?accent:muted,FONT_SMALL);
- for(int i=0;i<STEPS;i++)rect(29+i*13,y+2,11,14,notes[t][i]?(i==step_view&&play?WHITE:accent):(i==step_view&&play?muted:RGB(41,49,56)));}
- text(12,203,rec?"EDIT STEPS":capture?"CAPTURE USB": "SEL SOUND / PLAY",muted,FONT_SMALL);
- text(12,220,"FX+REC: SAMPLE",muted,FONT_SMALL);
-}
-void setup(void){
- Settings s;
- if(!settings_load(&s,sizeof(s))&&s.magic==0x44464d31){
-  bpm=clamp(s.tempo,40,200);selected=clamp(s.preset,0,PRESET_COUNT-1);fx=clamp(s.fx,0,127);mix=clamp(s.mix,0,127);
-  for(int t=0;t<TRACKS;t++){track_preset[t]=clamp(s.pt[t],0,PRESET_COUNT-1);for(int i=0;i<STEPS;i++)notes[t][i]=clamp(s.pat[t][i],0,127);}
- }
- draw();
-}
-void loop(void){
- int n=encoder(ENC_PRESETS)+encoder(ENC_SELECT);if(n){selected=clamp(selected+n,0,PRESET_COUNT-1);dirty=1;}
- n=encoder(ENC_ALGORITHM);if(n){current_track=clamp(current_track+n,0,TRACKS-1);dirty=1;}
- n=encoder(ENC_KNOB1);if(n){bpm=clamp(bpm+n,40,200);dirty=1;}
- n=encoder(ENC_KNOB2);if(n){fx=clamp(fx+n*3,0,127);dirty=1;}
- n=encoder(ENC_KNOB3);if(n){mix=clamp(mix+n*3,0,127);dirty=1;}
- if(button_pressed(BTN_SEL)){track_preset[current_track]=selected;dirty=1;}
- if(button_pressed(BTN_PLAY)){play=!play;dirty=1;}
- if(button_pressed(BTN_REC)){if(button_held(BTN_FX)){capture=!capture;dirty=1;}else{rec=!rec;dirty=1;}}
- if(button_pressed(BTN_OCT_UP))octave=clamp(octave+1,-3,3);
- if(button_pressed(BTN_OCT_DOWN))octave=clamp(octave-1,-3,3);
- if(button_pressed(BTN_HOME)){play=0;capture=0;rec=0;panic=1;dirty=1;}
- if(button_pressed(BTN_SAVE))save();
- for(int k=0;k<KEY_COUNT;k++){
-  if(key_pressed(k)){
-   if(rec&&k<STEPS){notes[current_track][k]=notes[current_track][k]?0:(uint8_t)clamp(KEY_FIRST_NOTE+12*octave,1,127);dirty=1;}
-   else{key_notes[k]=clamp(KEY_FIRST_NOTE+k+12*octave,0,127);key_on[k]=1;post(1,1,key_notes[k],100,selected);}
-  }
-  if(key_released(k)&&key_on[k]){key_on[k]=0;post(0,1,key_notes[k],0,0);}
- }
- uint8_t st,d1,d2;for(int i=0;i<64&&midi_read(&st,&d1,&d2);i++){
-  if(d1>127||d2>127)continue;
-  uint8_t ch=st&15;
-  if((st&240)==144&&d2){post(1,2+ch,d1,d2,selected);}
-  else if((st&240)==128||((st&240)==144&&!d2)){post(0,2+ch,d1,0,0);}
-  else if((st&240)==176&&(d1==120||d1==123)){panic=1;}
-  else if((st&240)==192){selected=clamp(d1,0,PRESET_COUNT-1);dirty=1;}
- }
- if((dirty||(play&&step_view!=last_step))&&millis()-last_draw>=100){last_draw=millis();last_step=step_view;draw();dirty=0;}
-}
+#include "controls.h"

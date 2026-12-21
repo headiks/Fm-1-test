@@ -6,17 +6,23 @@
 #include <string.h>
 #include "fm1.h"
 #include "../src/main.c"
-static uint32_t now;
+static uint32_t now, held, pressed, kp, kr;
+static int turns[ENC_COUNT];
+static unsigned char flash[SETTINGS_MAX];static uint32_t flashlen;
 uint32_t millis(void){return now;}
 uint32_t keys(void){return 0;}
-int key_pressed(int k){(void)k;return 0;}
-int key_released(int k){(void)k;return 0;}
-int button_pressed(int b){(void)b;return 0;}
-int button_held(int b){(void)b;return 0;}
-int32_t encoder(int e){(void)e;return 0;}
+uint32_t master_knob(void){return 700;}
+void led_key(int k,int on){(void)k;(void)on;}
+void led_button(int k,int on){(void)k;(void)on;}
+void led_backlight(int level){(void)level;}
+int key_pressed(int k){return !!(kp&(1u<<k));}
+int key_released(int k){return !!(kr&(1u<<k));}
+int button_pressed(int b){return !!(pressed&(1u<<b));}
+int button_held(int b){return !!(held&(1u<<b));}
+int32_t encoder(int e){int n=turns[e];turns[e]=0;return n;}
 int midi_read(uint8_t *s,uint8_t *d,uint8_t *v){(void)s;(void)d;(void)v;return 0;}
-int settings_load(void *p,uint32_t n){(void)p;(void)n;return -1;}
-int settings_save(const void *p,uint32_t n){(void)p;(void)n;return 0;}
+int settings_load(void *p,uint32_t n){if(n!=flashlen)return -1;memcpy(p,flash,n);return 0;}
+int settings_save(const void *p,uint32_t n){assert(n<=sizeof(flash));memcpy(flash,p,n);flashlen=n;return 0;}
 void rect(int a,int b,int c,int d,uint16_t e){(void)a;(void)b;(void)c;(void)d;(void)e;}
 int text(int a,int b,const char *c,uint16_t d,int e){(void)a;(void)b;(void)c;(void)d;(void)e;return 0;}
 void format_int(char *b,int32_t n){snprintf(b,12,"%d",n);}
@@ -26,6 +32,36 @@ static int32_t input[512];
 const int32_t *audio_in(void){return input;}
 static int32_t block[512];
 static long energy(void){long s=0;memset(block,0,sizeof(block));audio(block,256);for(int i=0;i<512;i++){assert(block[i]>=-32767&&block[i]<=32767);s+=abs(block[i]);}return s;}
+static void tick(void){now+=101;loop();pressed=kp=kr=0;}
+static void press(int b){pressed=1u<<b;tick();}
+static void turn(int e,int n){turns[e]=n;tick();}
+static void check_controls(void){
+ press(BTN_HOME);turn(ENC_PRESETS,-100);assert(selected==0);turn(ENC_SELECT,1);assert(selected==1);
+ turn(ENC_ALGORITHM,1);assert(current_track==1);press(BTN_SEL);assert(track_preset[1]==1);
+ press(BTN_ENV);assert(page==ENV);int a=patches[1].attack;turn(ENC_KNOB1,1);assert(patches[1].attack==a+5);
+ int d=patches[1].decay;turn(ENC_KNOB2,1);assert(patches[1].decay==d+5);
+ turn(ENC_KNOB3,-5);assert(patches[1].sustain==122);turn(ENC_KNOB4,1);assert(patches[1].release==presets[1].release+5);
+ press(BTN_EDIT);turn(ENC_ALGORITHM,1);assert(patches[1].engine==BOW);turn(ENC_SELECT,1);assert(bank==1);turn(ENC_KNOB2,20);assert(patches[1].resonance==20);
+ press(BTN_LFO);turn(ENC_KNOB3,1);turn(ENC_KNOB4,1);assert(patches[1].lfo_wave==1&&patches[1].lfo_target==1);
+ press(BTN_FX);turn(ENC_KNOB1,5);turn(ENC_KNOB2,5);turn(ENC_KNOB3,5);turn(ENC_KNOB4,5);assert(fx==5&&delay_time==55&&feedback==47&&width==69);
+ press(BTN_FX);turn(ENC_KNOB2,8);turn(ENC_KNOB3,4);assert(crush==8&&downsample==5);
+ press(BTN_FX);turn(ENC_KNOB1,12);assert(tremolo==12);press(BTN_SEL);assert(page==SMP);turn(ENC_KNOB3,1);assert(sample_reverse==1);
+ press(BTN_GLO);turn(ENC_KNOB3,2);turn(ENC_KNOB4,1);assert(transpose==14&&backlight==2);
+ press(BTN_OCT_UP);assert(octave==1);press(BTN_OCT_DOWN);assert(octave==0);
+ press(BTN_ARP);turn(ENC_KNOB1,1);turn(ENC_KNOB4,1);assert(arp_on&&arp_oct==2);energy();kp=1;tick();energy();assert(arp_count==1&&arp_last>=0);kr=1;tick();energy();assert(!arp_count);
+ turn(ENC_KNOB1,-1);energy();
+ press(BTN_SEQ);turn(ENC_KNOB1,-4);turn(ENC_KNOB2,10);turn(ENC_KNOB3,-25);turn(ENC_KNOB4,-10);assert(tracks[1].length==12&&swing==10&&tracks[1].chance==75&&tracks[1].gate==65);
+ press(BTN_REC);assert(rec&&bank==1);kp=1u<<2;tick();assert(notes[1][2]!=0&&step_cursor==2);
+ turn(ENC_KNOB2,2);turn(ENC_KNOB3,-10);assert(notes[1][2]==base_note+2&&velocity[1][2]==90);
+ press(BTN_PLAY);assert(play);press(BTN_SAVE);assert(saved_status==2);press(BTN_HOME);assert(!play&&!rec);press(BTN_SAVE);assert(saved_status==1);
+ patches[1].attack=1;tracks[1].length=16;crush=0;restore();validate();assert(patches[1].attack==a+5&&tracks[1].length==12&&crush==8);
+ held=1u<<BTN_EDIT;press(BTN_SAVE);held=0;assert(patches[1].attack==presets[1].attack);
+ held=1u<<BTN_FX;press(BTN_REC);held=0;assert(capture&&page==SMP);held=1u<<BTN_FX;press(BTN_REC);held=0;assert(!capture);
+ // Stress all editor ranges and actual audio with extreme parameters.
+ for(int p=0;p<=SMP;p++){page=p;for(bank=0;bank<banks();bank++)for(int k=0;k<4;k++){for(int j=0;j<90;j++)param(k,30);for(int j=0;j<90;j++)param(k,-30);}}
+ validate();panic=1;energy();for(int i=0;i<NV;i++)post(1,1,50+i,127,1);for(int j=0;j<100;j++)energy();
+ puts("PASS: all panel buttons, seven encoders, ADSR, filter, FM, effects, arp note lifecycle, track and step edits, save/restore, patch reset, bounds");
+}
 int main(void){
  setup();
  assert(PRESET_COUNT==49);
@@ -43,4 +79,5 @@ int main(void){
  panic=1;energy();play=1;for(int i=0;i<500;i++)energy();assert(step_view!=0);play=0;energy();
  for(int i=0;i<300;i++){post(1,1,60,100,0);}energy();assert(rd==wr);
  now=100;loop();puts("PASS: 48 presets, release, clipping, sample capture/playback, sequencer, queue overflow");
+ check_controls();
 }
