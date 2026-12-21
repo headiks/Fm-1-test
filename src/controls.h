@@ -202,7 +202,11 @@ static void restore(void){
 }
 static int drum_engine(int t){return t==DRUM_TRACK;}
 static int step_on(int t,int s){return t?!!notes[t][s]:!!(drum_mask(&edit,s)&(1u<<drum_lane));}
-static uint8_t roll_pitch(int k){return (roll_oct+1)*12+(KEY_FIRST_NOTE+k)%12;}
+/* F3–G5 at default octave 3; shift the entire 27-key window, never wrap pitch classes. */
+#define ROLL_MAX_OCT ((127-(KEY_FIRST_NOTE-36)-(KEY_COUNT-1))/12)
+static int roll_base(void){return KEY_FIRST_NOTE+12*((int)roll_oct-3);}
+static uint8_t roll_pitch(int k){return roll_base()+k;}
+static void pitch_label(char *b,int n){static const char *names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};const char *name=names[n%12];*b++=*name++;if(*name)*b++=*name;*b++='0'+n/12-1;*b=0;}
 static uint8_t audition_note(void){return current_track==DRUM_TRACK?drum_notes[drum_lane]:notes[current_track][step_cursor]?notes[current_track][step_cursor]:roll_pitch(0);}
 static uint8_t audition_patch(void){return current_track==DRUM_TRACK?PRESET_COUNT+drum_lane:track_preset[current_track];}
 /* Physical keys are ordered chromatically by the SDK, not by white-key position. */
@@ -232,7 +236,7 @@ static void cursor_move(int n){step_cursor=clamp(step_cursor+n,0,63);step_page=s
 static void toggle_step(void){
  remember_step();uint8_t *nt=&notes[current_track][step_cursor];
  if(current_track==DRUM_TRACK)drum_set(&edit,step_cursor,drum_mask(&edit,step_cursor)^(1u<<drum_lane));
- else *nt=*nt?0:(uint8_t)clamp(bank==7?(roll_oct+1)*12:base_note+12*octave,1,127);
+ else *nt=*nt?0:(uint8_t)clamp(bank==7?roll_base():base_note+12*octave,1,127);
  
 }
 static void clear_step(void){remember_step();if(current_track==DRUM_TRACK)drum_set(&edit,step_cursor,drum_mask(&edit,step_cursor)&~(1u<<drum_lane));else notes[current_track][step_cursor]=0;}
@@ -263,10 +267,11 @@ static Param patch_param(int delta){
  return (Param){"TRACK PATCH",track_preset[current_track],0,PRESET_COUNT-1,1,presets[track_preset[current_track]].name};
 }
 static Param roll_note_param(int delta){
- static const char *nn[]={"OFF","C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
- int base=(roll_oct+1)*12,n=notes[current_track][step_cursor],v=n>=base&&n<base+12?n-base+1:0;
- if(delta){v=clamp(v+delta,0,12);notes[current_track][step_cursor]=v?base+v-1:0;n=notes[current_track][step_cursor];}
- return (Param){"NOTE IN OCT",v,0,12,1,n&&!(n>=base&&n<base+12)?"OTHER OCT":nn[v]};
+ static char label[5];
+ int base=roll_base(),n=notes[current_track][step_cursor],v=n>=base&&n<base+KEY_COUNT?n-base+1:0;
+ if(delta){if(v||delta>0){v=clamp(v+delta,0,KEY_COUNT);notes[current_track][step_cursor]=v?base+v-1:0;}n=notes[current_track][step_cursor];}
+ if(v)pitch_label(label,n);
+ return (Param){"NOTE IN RANGE",v,0,KEY_COUNT,1,v?label:n?"OUT":"OFF"};
 }
 static Param param(int k,int delta){
  Patch *p=&patches[selected];Track *t=&tracks[current_track];int s=step_cursor;
@@ -301,7 +306,7 @@ static Param param(int k,int delta){
   if(bank==4)switch(k){case 0:PAR("SLOT 0-15",chain_cursor,0,15,1);case 1:PAR("PATTERN 0-15",project.chain[chain_cursor],0,15,1);case 2:PAR("REPEATS",project.repeats[chain_cursor],1,8,1);default:PAR("CHAIN LENGTH",project.chain_len,1,16,1);}
   if(bank==5)switch(k){case 0:PAR("PROJECT 0-2",project_target,0,2,1);case 1:OPT("ACTION",project_action,0,2,jactions);case 2:PAR("TEMPO BPM",bpm,40,200,1);default:PAR("SWING %",swing,0,45,1);}
   if(bank==6)switch(k){case 0:PAR("PAGE 0-3",step_page,0,3,1);case 1:OPT("FOLLOW",follow_page,0,1,onoff);case 2:PAR("COPY TO 0-3",page_target,0,3,1);default:OPT("ACTION",page_action,0,1,pageactions);}
-  switch(k){case 0:PAR("STEP 0-63",step_cursor,0,63,1);case 1:if(current_track==DRUM_TRACK)return patch_param(delta);return roll_note_param(delta);case 2:PAR("VELOCITY",velocity[current_track][s],1,127,1);default:if(current_track==DRUM_TRACK){int v=step_on(0,s);if(delta&&((delta>0)!=v))toggle_step();return (Param){"HIT",step_on(0,s),0,1,1,onoff[step_on(0,s)]};}PAR("OCTAVE",roll_oct,0,8,1);}
+  switch(k){case 0:PAR("STEP 0-63",step_cursor,0,63,1);case 1:if(current_track==DRUM_TRACK)return patch_param(delta);return roll_note_param(delta);case 2:PAR("VELOCITY",velocity[current_track][s],1,127,1);default:if(current_track==DRUM_TRACK){int v=step_on(0,s);if(delta&&((delta>0)!=v))toggle_step();return (Param){"HIT",step_on(0,s),0,1,1,onoff[step_on(0,s)]};}PAR("OCTAVE",roll_oct,0,ROLL_MAX_OCT,1);}
  case SMP:switch(k){case 0:PAR("START %",sample_start,0,sample_end-1,1);case 1:PAR("END %",sample_end,sample_start+1,100,1);case 2:OPT("REVERSE",sample_reverse,0,1,onoff);default:PAR("SAMPLE LEVEL",sample_level,0,100,1);}
  }
  return (Param){"",0,0,1,1,0};
@@ -379,7 +384,7 @@ void loop(void){
  if(!shift&&button_pressed(BTN_ARP))menu(ARP);
  if(!shift&&button_pressed(BTN_SEQ)){menu(SEQ);if(bank>=3&&bank!=7)rec=0;}
  int oct_move=button_pressed(BTN_OCT_UP)-button_pressed(BTN_OCT_DOWN);
- if(oct_move){if(shift&&page==SEQ&&bank==7&&current_track!=DRUM_TRACK){roll_oct=clamp(roll_oct+oct_move,0,8);}else if(page==SEQ&&(bank<3||bank==6||bank==7)){move_page(oct_move);}else octave=clamp(octave+oct_move,-3,3);dirty=1;}
+ if(oct_move){if(shift&&page==SEQ&&bank==7&&current_track!=DRUM_TRACK){roll_oct=clamp(roll_oct+oct_move,0,ROLL_MAX_OCT);}else if(page==SEQ&&(bank<3||bank==6||bank==7)){move_page(oct_move);}else octave=clamp(octave+oct_move,-3,3);dirty=1;}
  if(!shift&&button_pressed(BTN_HOME)){for(int k=0;k<KEY_COUNT;k++)key_on[k]=0;page=HOME;bank=0;play=0;capture=0;rec=0;panic=1;queued_pattern=NONE;active_pattern=edit_pattern;dirty=1;}
  if(button_pressed(BTN_SAVE)){if(button_held(BTN_EDIT)){patch_default(selected);update_rates(selected);saved_status=0;}else save();dirty=1;}
  for(int k=0;k<KEY_COUNT;k++){

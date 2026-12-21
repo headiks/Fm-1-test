@@ -39,22 +39,28 @@ static void track_grid(void){
  }
 }
 static void roll_graph(void){
- page_strip();int base=(roll_oct+1)*12;
- rect(4,48,232,82,TILE);
- for(int r=0;r<12;r++){
-  int y=50+(11-r)*6,black=r==1||r==3||r==6||r==8||r==10;
-  rect(4,y,31,5,black?BG:MUTED);if(!black)rect(4,y,20,5,WHITE);
-  rect(37,y,198,5,black?BG:GRID);
+ page_strip();int base=roll_base();char label[5];int h=KEY_COUNT*6;
+ rect(4,48,232,h+2,TILE);
+ for(int r=0;r<KEY_COUNT;r++){
+  int y=48+(KEY_COUNT-1-r)*6,n=base+r,pc=n%12,black=pc==1||pc==3||pc==6||pc==8||pc==10;
+  rect(23,y,12,5,black?BG:WHITE);
+  rect(37,y,192,5,black?BG:GRID);
+  if(pc==0){pitch_label(label,n);text(4,y-4,label,BLUE,FONT_SMALL);rect(37,y+5,192,1,MUTED);}
  }
  for(int i=0;i<16;i++){
   int s=step_page*16+i,x=37+i*12;
-  if(!(i%4))rect(x,49,1,73,MUTED);
+  if(!(i%4))rect(x,48,1,h,MUTED);
   int nt=notes[current_track][s];
-  if(nt>=base&&nt<base+12){int y=50+(11-(nt-base))*6;rect(x+1,y,10,5,colors[current_track]);}
-  if(s==step_cursor)outline(x,48,12,76,ACC);
-  if(play&&edit_pattern==active_pattern&&s==track_playhead[current_track])rect(x,125,11,3,GREEN);
+  if(nt>=base&&nt<base+KEY_COUNT){int y=48+(KEY_COUNT-1-(nt-base))*6;rect(x+1,y,10,5,colors[current_track]);}
+  if(s==step_cursor)outline(x,48,12,h,ACC);
+  if(play&&edit_pattern==active_pattern&&s==track_playhead[current_track])rect(x,210,11,2,GREEN);
  }
- text(4,114,"C",WHITE,FONT_SMALL);number(15,114,roll_oct,WHITE);
+ text(4,212,"K1",MUTED,FONT_SMALL);number(23,212,step_cursor,WHITE);
+ text(57,212,"K2",MUTED,FONT_SMALL);text(76,212,roll_note_param(0).label,WHITE,FONT_SMALL);
+ text(118,212,"K3",MUTED,FONT_SMALL);number(137,212,velocity[current_track][step_cursor],WHITE);
+ text(175,212,"K4",MUTED,FONT_SMALL);number(194,212,roll_oct,WHITE);
+ pitch_label(label,base);text(4,224,label,BLUE,FONT_SMALL);text(29,224,"-",MUTED,FONT_SMALL);pitch_label(label,base+KEY_COUNT-1);text(39,224,label,BLUE,FONT_SMALL);
+ text(80,224,"27 KEYS",MUTED,FONT_SMALL);
 }
 static void percussion_graph(void){
  page_strip();
@@ -199,7 +205,7 @@ static void draw(void){
  else if(page==LFO)lfo_graph();
  else if(page==SMP)sample_graph();
  else scope_graph();
- int kit_screen=page==SEQ&&bank==7&&current_track==DRUM_TRACK&&!(shift_down&&!shift_used);
+ int kit_screen=page==SEQ&&bank==7&&!(shift_down&&!shift_used);
  if(!kit_screen)for(int k=0;k<4;k++)param_tile(k);
  const char *hint=shift_down?"SHIFT: MENU / FAST KNOBS":pad_active()?"HOLD: K1 NOTE K2 VEL":saved_status==1?"SAVED ALL PROJECTS":saved_status==2?"STOP TO SAVE":saved_status==3?"SAVE ERROR":saved_status==4?"STORAGE FULL - NOT SAVED":message==MSG_COPIED?"COPIED":message==MSG_CLEARED?"CLEARED":message==MSG_PROJECT?"PROJECT OPEN":message==MSG_STOP?"STOP FIRST":message==MSG_QUEUED?"LAUNCH REQUESTED":message==MSG_SONG?"SONG MODE CHANGED":capture?"CAPTURE USB":page==SEQ&&bank==3?"KEYS: LAUNCH / SEL: ACTION":page==SEQ&&bank==4?"SEL: SONG ON/OFF":page==SEQ&&bank==5?"SEL: CONFIRM / SAVE: STORE":page==SEQ&&bank==6?"SEL: COPY/CLEAR PAGE":page==SEQ&&bank==7?(rec?"REC: KEYS / OCT: PAGE":"SEL: NOTE / REC: INPUT"):rec?"WHITE: STEP BLACK: CMD":page==SMP?"FX+REC: USB CAPTURE":"SELECT: PAGE / ALGO: TRACK";
  if(!kit_screen)clipped(4,220,hint,29,MUTED);

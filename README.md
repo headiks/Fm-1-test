@@ -2,7 +2,7 @@
 
 Экспериментальная рабочая станция для M-VAVE FM-1. Независимый проект, не связан с M-VAVE или артистом Хаски. Original sound design for dark experimental hip-hop and industrial electronics; no recordings, melodies or lyrics from existing tracks are bundled.
 
-**Status: source preview v0.6.0, NOT safe to flash.** Native GCC/UBSan tests and MIDI parser tests run locally; PI32v2 and WebAssembly builds require FOMA's Docker toolchain. Hardware testing is pending.
+**Status: source preview v0.6.1, NOT safe to flash.** Native GCC/UBSan tests and MIDI parser tests run locally; PI32v2 and WebAssembly builds require FOMA's Docker toolchain. Hardware testing is pending.
 
 ## Try / Попробовать
 
@@ -33,7 +33,7 @@ The homepage hosts an interactive, responsive FM-1 panel with the upstream FOMA 
 ### Illustrated Russian guide
 [Online manual](https://headiks.github.io/Fm-1-test/manual.html) · [PDF](https://headiks.github.io/Fm-1-test/DARK-FM-0.6-manual-ru.pdf). CI captures actual C/WASM screens and generates the PDF before deployment.
 
-SEQ bank 8 edits every track in piano-roll or fixed drum-grid mode for track 1: BD SD CH OH CP RS TM RD CY CB SH. Track 2 is bass-only (four original bass presets), tracks 3–4 melodic only; each melodic track is monophonic. All 11 drum lanes are independent on every step, sharing velocity, gate, chance and level; 12 total DSP voices are shared. Piano roll stays within C–B of the chosen octave (K4 or SEL+OCT±). Dense projects may exceed compressed flash capacity; SAVE refuses instead of overwriting the last stored snapshot.
+SEQ bank 8 edits every track in piano-roll or fixed drum-grid mode for track 1: BD SD CH OH CP RS TM RD CY CB SH. Track 2 is bass-only (four original bass presets), tracks 3–4 melodic only; each melodic track is monophonic. All 11 drum lanes are independent on every step, sharing velocity, gate, chance and level; 12 total DSP voices are shared. Piano roll has exactly 27 chromatic rows, one per physical key: F3–G5 by default. K4 or SEL+OCT± shifts the entire fixed window one octave, F0–G2 through F7–G9; out-of-window notes remain stored and playable. Dense projects may exceed compressed flash capacity; SAVE refuses instead of overwriting the last stored snapshot.
 
 ### 0.6 performance controls
 16 natural keys map to steps, black keys to editor commands, hold SEL for direct pages, track assignment and coarse edits. Held-step editing and single-step undo/redo. Browser shortcut bar sends actual hardware chords to WASM. Settings format v6; legacy v4/0.5 converts in RAM without overwriting storage until SAVE. Multiple old percussion tracks merge, first bass and first two melodic tracks retained; excess tracks and per-drum track settings cannot be represented. Back up prior projects before migration.

@@ -1,4 +1,4 @@
-# DARK FM 0.6 — physical controls
+# DARK FM 0.6.1 — physical controls
 
 The algorithms are original DARK FM code. Ideas: Lunar Modulator's envelopes, modulation and arpeggiation; Optimist's modular engine/FX/track pages; FOMA's physical controls and C/WASM API. See [UPSTREAM](UPSTREAM.md). Not a port of those complete instruments.
 
@@ -23,7 +23,7 @@ The algorithms are original DARK FM code. Ideas: Lunar Modulator's envelopes, mo
 | SEQ 5 SONG | Chain slot | Pattern | Repeats 1–8 | Chain length 1–16 |
 | SEQ 6 PROJECT | Project 0–2 | Open/copy/reset | Tempo | Swing |
 | SEQ 7 PAGES | Page 1–4 | Follow | Destination | Copy/clear |
-| SEQ 8 ROLL | Step 0–63 | Note C–B | Velocity | Octave 0–8 |
+| SEQ 8 ROLL | Step 0–63 | Note within 27 keys | Velocity | Octave 0–7 |
 | SEQ 8 DRUM | Step 0–63 | Drum lane | Shared velocity | Hit on/off |
 | SAMPLE | Start % | End % | Reverse | Level |
 
@@ -42,9 +42,9 @@ MIDI input CC1 modulation depth, CC7 mix, CC74 cutoff, CC91 echo, CC120/123 pani
 
 ## Page and note editing
 - OCT± changes the 16-step page in GRID, STEP, MIX, PAGES and ROLL. PAGES: K1 page, K2 follow, K3 destination, K4 COPY/CLEAR, SEL executes while stopped.
-- ROLL: ALGORITHM selects DRM / BASS / INS1 / INS2. Three melodic tracks are monophonic; bass accepts only Sub 808, Crushed 808, Acid Crawl, Concrete Bass. K1 selects step, K2 selects note in C–B, K3 velocity, K4 octave 0–8. SEL+OCT± also changes octave. Recorded notes in other octaves are hidden and never move the view. REC folds physical keys into the chosen octave.
+- ROLL: ALGORITHM selects DRM / BASS / INS1 / INS2. Three melodic tracks are monophonic; bass accepts only Sub 808, Crushed 808, Acid Crawl, Concrete Bass. K1 selects step, K2 selects a note in the 27-key window, K3 velocity, K4 base octave 0–7. SEL+OCT± also shifts the window. Default F3–G5, one row per physical key. Notes outside the window are hidden and never move the view. REC preserves all 27 distinct pitches.
 - DRUM: 11 fixed rows (BD kick, SD snare, CH closed hat, OH open hat, CP clap, RS rimshot, TM tom, RD ride, CY crash, CB cowbell, SH shaker). K2 selects row; REC + white keys 1–16 toggle hits; K4 or SEL toggles the selected cell. Without REC the first 11 white keys audition individual drums. Velocity is shared by all hits at the step; gate/chance/level/mute by the kit.
 - Illustrated Russian manual: [HTML](https://headiks.github.io/Fm-1-test/manual.html) / [PDF](https://headiks.github.io/Fm-1-test/DARK-FM-0.6-manual-ru.pdf).
 
 ## 0.6 shortcuts and step gestures
-SEL tap retains context action; holding SEL opens the quick-navigation overlay. SEL+SEQ ROLL, ENV STEP, EDIT MIX, LFO PATTERN, ARP SONG, GLO PROJECT, FX PAGES, REC ROLL recording, HOME return without stopping. SEL+PRESETS assigns selected track sound, SEL+ALGORITHM changes track and selects its patch, SEL+K1–K4 coarse adjustment. White keys are natural notes F3–G5, step positions 1–16; black keys from left are page−/+, track−/+, mute, clear, audition, follow, undo/redo, rest/next, previous step. Hold a white step in grid REC or DRUM to edit without toggling; K1 note or drum lane, K2 velocity, K3 track gate, K4 track chance. Melodic ROLL REC maps all 27 physical keys into one octave; SEL+white selects a step, SEL+black executes commands. Undo is one note/velocity change, not a full project history. v6 storage migrates v4/0.5 only in RAM until SAVE. Original drum tracks merge; first bass and first two instruments are retained, extra tracks and distinct drum-track settings cannot be represented. Save overflow leaves the previous snapshot unchanged.
+SEL tap retains context action; holding SEL opens the quick-navigation overlay. SEL+SEQ ROLL, ENV STEP, EDIT MIX, LFO PATTERN, ARP SONG, GLO PROJECT, FX PAGES, REC ROLL recording, HOME return without stopping. SEL+PRESETS assigns selected track sound, SEL+ALGORITHM changes track and selects its patch, SEL+K1–K4 coarse adjustment. White keys are natural notes F3–G5, step positions 1–16; black keys from left are page−/+, track−/+, mute, clear, audition, follow, undo/redo, rest/next, previous step. Hold a white step in grid REC or DRUM to edit without toggling; K1 note or drum lane, K2 velocity, K3 track gate, K4 track chance. Melodic ROLL REC maps all 27 physical keys one-to-one to the visible pitch rows; SEL+white selects a step, SEL+black executes commands. Undo is one note/velocity change, not a full project history. v6 storage migrates v4/0.5 only in RAM until SAVE. Original drum tracks merge; first bass and first two instruments are retained, extra tracks and distinct drum-track settings cannot be represented. Save overflow leaves the previous snapshot unchanged.

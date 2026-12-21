@@ -132,14 +132,17 @@ static void check_64(void){
 static void check_roll(void){
  press(BTN_HOME);project_open(0);page=SEQ;bank=7;current_track=3;track_preset[3]=16;step_cursor=48;step_page=3;roll_oct=3;follow_page=0;
  press(BTN_REC);assert(rec&&bank==7);kp=1;tick();assert(notes[3][48]==roll_pitch(0)&&step_cursor==49);kr=1;tick();
- press(BTN_REC);assert(!rec);press(BTN_SEL);assert(notes[3][49]==48);
- notes[3][50]=84;turn(ENC_KNOB1,1);assert(roll_oct==3);turn(ENC_KNOB4,1);assert(roll_oct==4);turn(ENC_KNOB4,-1);assert(roll_oct==3);
+ press(BTN_REC);assert(!rec);press(BTN_SEL);assert(notes[3][49]==53);
+ for(int o=0;o<=ROLL_MAX_OCT;o++){roll_oct=o;for(int k=0;k<KEY_COUNT;k++){assert(roll_pitch(k)==KEY_FIRST_NOTE+12*(o-3)+k);assert(roll_pitch(k)<=127);}draw();}
+ roll_oct=3;assert(roll_pitch(0)==53&&roll_pitch(26)==79);
+ press(BTN_REC);step_cursor=0;step_page=0;for(int k=0;k<KEY_COUNT;k++){keytap(k);assert(notes[3][k]==53+k);}press(BTN_REC);
+ step_cursor=49;step_page=3;notes[3][50]=84;turn(ENC_KNOB1,1);assert(roll_oct==3);assert(roll_note_param(0).value==0);turn(ENC_KNOB4,1);assert(roll_oct==4&&roll_note_param(0).value==20);turn(ENC_KNOB4,-1);assert(roll_oct==3);
  current_track=0;drum_lane=0;press(BTN_REC);for(int d=0;d<DRUM_LANES;d++){drum_lane=d;keytap(white_keys[15]);}
  assert(drum_mask(&edit,63)==2047);drum_lane=10;keytap(white_keys[15]);assert(drum_mask(&edit,63)==1023);keytap(white_keys[15]);draw();
  press(BTN_HOME);save();assert(saved_status==1);drum_set(&edit,63,0);restore();assert(drum_mask(&edit,63)==2047);
  assert(!allowed_patch(1,0)&&allowed_patch(1,20)&&!allowed_patch(2,20)&&!allowed_patch(2,32)&&allowed_patch(2,16));
  mix=100;master_drive=0;fx=0;crush=0;downsample=1;panic=1;energy();for(int d=0;d<DRUM_LANES;d++)post(1,30,drum_notes[d],100,PRESET_COUNT+d);assert(energy()>0);for(int d=0;d<DRUM_LANES;d++){int found=0;for(int v=0;v<NV;v++)found|=voice[v].active&&voice[v].preset==PRESET_COUNT+d;assert(found);}
- puts("PASS: octave lock, fixed track roles, 11 simultaneous drum lanes, upper drum bits and storage");
+ puts("PASS: 27-key range, octave lock, fixed track roles, 11 simultaneous drum lanes, upper drum bits and storage");
 }
 static void check_v4_migration(void){
  press(BTN_HOME);for(int i=0;i<PRESET_COUNT;i++)patch_default(i);
