@@ -1,0 +1,80 @@
+name: DARK FM checks and preview
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+      - run: npm test
+      - run: node --check site/app.js
+      - name: Browser smoke tests
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory site &
+          server=$!
+          trap 'kill $server' EXIT
+          node tests/browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-screenshots
+          path: |
+            desktop.png
+            mobile.png
+  hardware:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build FOMA target and WASM
+        run: bash tools/build-foma.sh
+      - name: Store build candidate, not a public release
+        uses: actions/upload-artifact@v4
+        with:
+          name: dark-fm-unverified-candidate
+          path: |
+            build/foma/build/web/firmware.fwsc
+            build/foma/build/web/build.json
+      - name: Stage browser-only emulator and source
+        if: always()
+        run: python3 tools/stage-site.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pages-preview
+          path: build/pages
+  pages:
+    # Browser preview remains publishable even if target compilation fails.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && always() && needs.test.result == 'success'
+    needs: [test, hardware]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/stage-site.py
+      - name: Retrieve emulator if built
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: pages-preview
+          path: build/pages
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/pages
+      - uses: actions/deploy-pages@v4
+        id: deploy
