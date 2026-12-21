@@ -30,7 +30,7 @@ static void decode_row(uint8_t *a,int apply){
   i+=n;
  }
 }
-static int encode_projects(void){
+static int encode_projects_version(int v6){
  cursor=0;codec_error=0;
  for(int q=0;q<PROJECTS;q++){
   const Project *p=&projects[q];
@@ -42,11 +42,13 @@ static int encode_projects(void){
     const Track *r=&a->tr[t];put(r->length);put(r->gate);put(r->chance);put(r->level);put(r->mute);put(a->sound[t]);
     encode_row(a->note[t]);encode_row(a->vel[t]);
    }
+   if(v6)encode_row(a->drum_hi);
   }
  }
  return codec_error?-1:(int)cursor;
 }
-static int decode_projects(int apply){
+static int encode_projects(void){return encode_projects_version(1);}
+static int decode_projects(int apply,int v6){
  cursor=0;codec_error=0;
  for(int q=0;q<PROJECTS&&!codec_error;q++){
   Project *p=&projects[q];uint8_t len=get(),song=get(),saved=get(),sw=get(),lo=get(),hi=get();
@@ -59,6 +61,7 @@ static int decode_projects(int apply){
     if(apply){a->tr[t]=(Track){tl,g,ch,lv,m};a->sound[t]=s;}
     decode_row(a->note[t],apply);decode_row(a->vel[t],apply);
    }
+   if(v6)decode_row(a->drum_hi,apply);else if(apply)for(int i=0;i<STEPS;i++)a->drum_hi[i]=0;
   }
  }
  return !codec_error&&cursor==snapshot.used;

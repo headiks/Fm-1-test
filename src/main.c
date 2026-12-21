@@ -2,6 +2,9 @@
 #include "fm1.h"
 #include "presets.h"
 #define NV 12
+#define DRUM_LANES 11
+#define DRUM_TRACK 0
+#define BASS_TRACK 1
 #define TRACKS 4
 #define STEPS 64
 #define PAGE_STEPS 16
@@ -24,21 +27,21 @@ static Voice voice[NV];
 static Event queue[128];
 static volatile uint8_t wr,rd;
 static volatile uint8_t panic, play, capture, clear_sample, selected, step_view, fx, mix=70, current_track;
-static Patch patches[PRESET_COUNT];
-static uint32_t envelope_rates[PRESET_COUNT][3];
+static Patch patches[PRESET_COUNT+DRUM_LANES];
+static uint32_t envelope_rates[PRESET_COUNT+DRUM_LANES][3];
 static void update_rates(int i){
  Patch *p=&patches[i];
  envelope_rates[i][0]=8388352u/(1+p->attack*44);if(!envelope_rates[i][0])envelope_rates[i][0]=1;
  envelope_rates[i][1]=8388352u/(1+p->decay*44);if(!envelope_rates[i][1])envelope_rates[i][1]=1;
  envelope_rates[i][2]=8388352u/(1+p->release*44);if(!envelope_rates[i][2])envelope_rates[i][2]=1;
 }
-typedef struct {Track tr[TRACKS];uint8_t note[TRACKS][STEPS],vel[TRACKS][STEPS],sound[TRACKS],length;} Pattern;
+typedef struct {Track tr[TRACKS];uint8_t note[TRACKS][STEPS],vel[TRACKS][STEPS],sound[TRACKS],length,drum_hi[STEPS];} Pattern;
 typedef struct {Pattern pat[PATTERNS];uint8_t chain[CHAIN_MAX],repeats[CHAIN_MAX],chain_len,song,saved_pattern,swing;uint16_t tempo;} Project;
 static Project projects[PROJECTS];
 static volatile uint8_t project_id, edit_pattern, active_pattern, queued_pattern=NONE, song_mode, song_pos, bar_view, repeat_view;
 static volatile uint8_t swing=0, step_cursor, base_note=53;
 static uint8_t chain_cursor, copy_target=1, pattern_action, project_target, project_action;
-static uint8_t step_page, follow_page=1, page_target, page_action, roll_oct=3;
+static uint8_t step_page, follow_page=1, page_target, page_action, roll_oct=3,drum_lane;
 #define project (projects[project_id])
 #define edit (project.pat[edit_pattern])
 #define tracks (edit.tr)
@@ -65,7 +68,15 @@ static uint8_t page,bank;
 static const char *engines[]={"FLUTE","BOW","CELLO","REED","PIANO","BASS","PAD","BELL","KICK","SNARE","HAT","NOISE","SAMPLE","TOM","RIM","RIDE","CRASH","COWBELL","CLAP","SHAKER","OPENHAT"};
 static const char *pages[]={"HOME","EDIT","ENV","LFO","FX","GLOBAL","ARP","SEQ","SAMPLE"};
 static volatile uint16_t bpm=88;
-static const uint8_t default_sounds[TRACKS]={32,36,40,20};
+static const uint8_t default_sounds[TRACKS]={32,20,16,0};
+static const char *drum_codes[DRUM_LANES]={"BD","SD","CH","OH","CP","RS","TM","RD","CY","CB","SH"};
+static const uint8_t drum_notes[DRUM_LANES]={36,38,42,46,39,37,45,51,49,56,70};
+static const uint8_t kit_engine[DRUM_LANES]={KICK,SNARE,HAT,OPENHAT,CLAP,RIM,TOM,RIDE,CRASH,COWBELL,SHAKER};
+static const uint8_t kit_source[DRUM_LANES]={32,36,40,41,38,37,33,41,41,30,43};
+static uint16_t drum_mask(const Pattern *p,int step){return p->note[0][step]|((uint16_t)p->drum_hi[step]<<8);}
+static void drum_set(Pattern *p,int step,uint16_t mask){p->note[0][step]=mask&255;p->drum_hi[step]=(mask>>8)&7;}
+static int track_has(const Pattern *p,int t,int step){return t?!!p->note[t][step]:!!drum_mask(p,step);}
+
 static const uint8_t default_notes[TRACKS][PAGE_STEPS]={
  {36,0,0,0,0,0,36,0,36,0,0,36,0,0,0,0},
  {0,0,0,0,38,0,0,0,0,0,0,0,38,0,0,0},
@@ -100,7 +111,7 @@ static void off(uint8_t id,uint8_t note){
 }
 static void off_track(uint8_t id){for(int i=0;i<NV;i++)if(voice[i].active&&voice[i].id==id)voice[i].releasing=1;}
 static void on(uint8_t id,uint8_t note,uint8_t vel,uint8_t preset){
- if(note>127||preset>=PRESET_COUNT||!vel)return;
+ if(note>127||preset>=PRESET_COUNT+DRUM_LANES||!vel)return;
  int k=0;
  for(int i=0;i<NV;i++){if(!voice[i].active){k=i;break;}if(voice[i].env<voice[k].env || (voice[i].env==voice[k].env&&voice[i].age>voice[k].age))k=i;}
  voice[k]=(Voice){.inc=note_inc(note),.vel=(int32_t)vel*258,.id=id,.note=note,.preset=preset,.active=1};
@@ -231,7 +242,12 @@ void audio(int32_t *out,uint32_t frames){
     for(int t=0;t<TRACKS;t++){
      off_track(32+t);uint8_t ts=track_step[t]%p->tr[t].length,nt=p->note[t][ts];track_playhead[t]=ts;track_hit[t]=0;
      seq_rng^=seq_rng<<13;seq_rng^=seq_rng>>17;seq_rng^=seq_rng<<5;
-     if(nt&&!p->tr[t].mute&&seq_rng%100<p->tr[t].chance){on(32+t,nt,p->vel[t][ts]*p->tr[t].level/127,p->sound[t]);gate_count[t]=count*p->tr[t].gate/100;track_hit[t]=p->vel[t][ts];}
+     if(track_has(p,t,ts)&&!p->tr[t].mute&&seq_rng%100<p->tr[t].chance){
+      uint8_t vel=p->vel[t][ts]*p->tr[t].level/127;
+      if(t==DRUM_TRACK){uint16_t mask=drum_mask(p,ts);for(int d=0;d<DRUM_LANES;d++)if(mask&(1u<<d))on(32+t,drum_notes[d],vel,PRESET_COUNT+d);}
+      else on(32+t,nt,vel,p->sound[t]);
+      gate_count[t]=count*p->tr[t].gate/100;track_hit[t]=p->vel[t][ts];
+     }
      track_step[t]=(ts+1)%p->tr[t].length;
     }
     seq_step=st+1;

@@ -38,13 +38,13 @@ module.exports=async function buildManual(browser){
   await shot('step');await btn('SEQ');await shot('mix');
   await btn('SEQ');await shot('pattern64');await btn('SEQ');await btn('SEL');await shot('song');
   await btn('SEQ');await shot('project');await btn('SEQ');await shot('pages');await btn('SEQ');await shot('roll');
-  // Exercise actual note entry on the C display and show populated drum staff.
+  // Exercise actual note entry on the C display and show populated 11-row drum grid.
   const rollBefore=await screen.evaluate(c=>c.toDataURL());await btn('REC');await panel.locator('.key').nth(3).click({delay:140});await page.waitForTimeout(170);await btn('REC');
   assert.notEqual(await screen.evaluate(c=>c.toDataURL()),rollBefore,'piano roll note entry changes firmware framebuffer');
   await knob('ALGORITHM','ArrowDown',3);
   for(let i=0;i<3;i++)await btn('OCT-');
   await btn('REC');const drumBefore=await screen.evaluate(c=>c.toDataURL());await panel.locator('.key.white').nth(3).click({delay:140});await page.waitForTimeout(170);
-  assert.notEqual(await screen.evaluate(c=>c.toDataURL()),drumBefore,'percussion hit changes firmware framebuffer');await btn('REC');await shot('drum');
+  assert.notEqual(await screen.evaluate(c=>c.toDataURL()),drumBefore,'percussion hit changes firmware framebuffer');await knob('KNOB2','ArrowUp',10);await panel.locator('.key.white').nth(3).click({delay:140});await page.waitForTimeout(170);await btn('REC');await shot('drum');
   await btn('HOME');await btn('SAVE');await shot('save');
   await btn('FX');await btn('FX');await btn('FX');await btn('SEL');await shot('sample');
   await page.goto('http://127.0.0.1:8766/manual.html');
@@ -53,8 +53,8 @@ module.exports=async function buildManual(browser){
   assert.ok(images.length>=20&&images.every(i=>i.ok),'all real manual images load');
   assert.ok(await page.locator('.screen-lesson').count()>=20);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  const pdf=path.resolve('build/pages/DARK-FM-0.5-manual-ru.pdf');
-  await page.pdf({path:pdf,format:'A4',printBackground:true,preferCSSPageSize:true,displayHeaderFooter:true,headerTemplate:'<span></span>',footerTemplate:'<div style="width:100%;text-align:center;font-size:9px;color:#666">DARK FM 0.5 · <span class="pageNumber"></span> / <span class="totalPages"></span></div>',margin:{bottom:'15mm'}});
+  const pdf=path.resolve('build/pages/DARK-FM-0.6-manual-ru.pdf');
+  await page.pdf({path:pdf,format:'A4',printBackground:true,preferCSSPageSize:true,displayHeaderFooter:true,headerTemplate:'<span></span>',footerTemplate:'<div style="width:100%;text-align:center;font-size:9px;color:#666">DARK FM 0.6 · <span class="pageNumber"></span> / <span class="totalPages"></span></div>',margin:{bottom:'15mm'}});
   const bytes=await fs.readFile(pdf);assert.ok(bytes.length>100000&&bytes.subarray(0,4).toString()==='%PDF');
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   console.log('PASS illustrated Russian manual: '+captures.size+' real firmware frames, all images decoded, responsive HTML, PDF '+bytes.length+' bytes');

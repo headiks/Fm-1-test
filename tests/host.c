@@ -39,7 +39,7 @@ static void keytap(int k){kp=1u<<k;tick();kr=1u<<k;tick();}
 static void turn(int e,int n){turns[e]=n;tick();}
 static void check_controls(void){
  press(BTN_HOME);turn(ENC_PRESETS,-100);assert(selected==0);turn(ENC_SELECT,1);assert(selected==1);
- turn(ENC_ALGORITHM,1);assert(current_track==1);press(BTN_SEL);assert(track_preset[1]==1);
+ turn(ENC_ALGORITHM,2);assert(current_track==2);press(BTN_SEL);assert(track_preset[2]==1);
  press(BTN_ENV);assert(page==ENV);int a=patches[1].attack;turn(ENC_KNOB1,1);assert(patches[1].attack==a+5);
  int d=patches[1].decay;turn(ENC_KNOB2,1);assert(patches[1].decay==d+5);
  turn(ENC_KNOB3,-5);assert(patches[1].sustain==122);turn(ENC_KNOB4,1);assert(patches[1].release==presets[1].release+5);
@@ -52,11 +52,11 @@ static void check_controls(void){
  press(BTN_OCT_UP);assert(octave==1);press(BTN_OCT_DOWN);assert(octave==0);
  press(BTN_ARP);turn(ENC_KNOB1,1);turn(ENC_KNOB4,1);assert(arp_on&&arp_oct==2);energy();kp=1;tick();energy();assert(arp_count==1&&arp_last>=0);kr=1;tick();energy();assert(!arp_count);
  turn(ENC_KNOB1,-1);energy();
- press(BTN_SEQ);turn(ENC_KNOB1,-4);turn(ENC_KNOB2,10);turn(ENC_KNOB3,-25);turn(ENC_KNOB4,-10);assert(tracks[1].length==12&&swing==10&&tracks[1].chance==75&&tracks[1].gate==65);
- press(BTN_REC);assert(rec&&bank==1);keytap(white_keys[2]);assert(notes[1][2]!=0&&step_cursor==2);
- turn(ENC_KNOB2,2);turn(ENC_KNOB3,-10);assert(notes[1][2]==base_note+2&&velocity[1][2]==90);
+ press(BTN_SEQ);turn(ENC_KNOB1,-4);turn(ENC_KNOB2,10);turn(ENC_KNOB3,-25);turn(ENC_KNOB4,-10);assert(tracks[2].length==12&&swing==10&&tracks[2].chance==75&&tracks[2].gate==65);
+ press(BTN_REC);assert(rec&&bank==1);keytap(white_keys[2]);assert(notes[2][2]!=0&&step_cursor==2);
+ turn(ENC_KNOB2,2);turn(ENC_KNOB3,-10);assert(notes[2][2]==base_note+2&&velocity[2][2]==90);
  press(BTN_PLAY);assert(play);press(BTN_SAVE);assert(saved_status==2);press(BTN_HOME);assert(!play&&!rec);press(BTN_SAVE);assert(saved_status==1);
- patches[1].attack=1;tracks[1].length=16;crush=0;restore();validate();assert(patches[1].attack==a+5&&tracks[1].length==12&&crush==8);
+ patches[1].attack=1;tracks[2].length=16;crush=0;restore();validate();assert(patches[1].attack==a+5&&tracks[2].length==12&&crush==8);
  held=1u<<BTN_EDIT;press(BTN_SAVE);held=0;assert(patches[1].attack==presets[1].attack);
  held=1u<<BTN_FX;press(BTN_REC);held=0;assert(capture&&page==SMP);held=1u<<BTN_FX;press(BTN_REC);held=0;assert(!capture);
  // Stress all editor ranges and actual audio with extreme parameters.
@@ -99,7 +99,7 @@ static void check_projects(void){
  LegacySettings old_data={.magic=0x44464d32,.tempo=91,.preset=4};
  for(int i=0;i<PRESET_COUNT;i++)old_data.patch[i]=patches[i];
  for(int t=0;t<TRACKS;t++){old_data.track[t]=(Track){16,75,100,127,0};old_data.pt[t]=default_sounds[t];for(int i=0;i<PAGE_STEPS;i++)old_data.vel[t][i]=100;}
- old_data.pat[0][0]=63;settings_save(&old_data,sizeof(old_data));restore();assert(project_id==0&&bpm==91&&notes[0][0]==63&&selected==4);
+ old_data.pat[2][0]=63;settings_save(&old_data,sizeof(old_data));restore();assert(project_id==0&&bpm==91&&notes[2][0]==63&&selected==4);
  printf("PASS: %d projects x %d patterns; beat-boundary launch, chain bars/repeats/loop, copy/clear, isolation, migration, all display bounds; settings %zu/%u bytes\n",PROJECTS,PATTERNS,sizeof(Settings),SETTINGS_MAX);
 }
 static void check_64(void){
@@ -123,37 +123,53 @@ static void check_64(void){
  for(int q=0;q<PROJECTS;q++)for(int n=0;n<PATTERNS;n++)for(int t=0;t<TRACKS;t++)for(int i=0;i<STEPS;i++){projects[q].pat[n].note[t][i]=(i*17+n)%127+1;projects[q].pat[n].vel[t][i]=(i*11+t)%127+1;}
  save();assert(saved_status==4&&storage_used==used);restore();assert(notes[0][63]==64);
  // v3 exact old layout migration, length in bars converted to 16ths.
- static OldSettings old3;old3.common.magic=0x44464d33;old3.common.preset=3;old3.slot=1;
- for(int q=0;q<PROJECTS;q++){OldProject *p=&old3.slots[q];p->tempo=99;p->saved_pattern=5;p->chain_len=1;p->repeats[0]=1;for(int n=0;n<PATTERNS;n++){p->pat[n].bars=4;for(int t=0;t<TRACKS;t++){p->pat[n].tr[t]=(Track){16,75,100,127,0};for(int i=0;i<16;i++)p->pat[n].vel[t][i]=100;}}}
+ static OldSettings old3;old3.common.magic=0x44464d33;old3.common.preset=3;old3.slot=1;for(int i=0;i<PRESET_COUNT;i++){patch_default(i);old3.common.patch[i]=patches[i];}
+ for(int q=0;q<PROJECTS;q++){OldProject *p=&old3.slots[q];p->tempo=99;p->saved_pattern=5;p->chain_len=1;p->repeats[0]=1;for(int n=0;n<PATTERNS;n++){p->pat[n].bars=4;for(int t=0;t<TRACKS;t++){p->pat[n].sound[t]=default_sounds[t];p->pat[n].tr[t]=(Track){16,75,100,127,0};for(int i=0;i<16;i++)p->pat[n].vel[t][i]=100;}}}
  old3.slots[1].pat[5].note[2][15]=92;old3.slots[1].pat[5].vel[2][15]=73;settings_save(&old3,sizeof(old3));restore();
  assert(project_id==1&&edit_pattern==5&&edit.length==64&&notes[2][15]==92&&velocity[2][15]==73&&notes[2][16]==0&&velocity[2][63]==100);
  printf("PASS: 64 steps, variable length, pages/REC/copy/clear, lossless compressed save, overflow preserves save, exact v3 migration; example %u/%u bytes\n",used,SETTINGS_MAX);
 }
 static void check_roll(void){
  press(BTN_HOME);project_open(0);page=SEQ;bank=7;current_track=3;track_preset[3]=16;step_cursor=48;step_page=3;roll_oct=3;follow_page=0;
- press(BTN_REC);assert(rec&&bank==7);kp=1;tick();assert(notes[3][48]==53&&step_cursor==49);kr=1;tick();
+ press(BTN_REC);assert(rec&&bank==7);kp=1;tick();assert(notes[3][48]==roll_pitch(0)&&step_cursor==49);kr=1;tick();
  press(BTN_REC);assert(!rec);press(BTN_SEL);assert(notes[3][49]==48);
- current_track=0;track_preset[0]=41;patch_default(41);assert(drum_engine(0)&&!strcmp(drum_code(0),"OH")&&drum_note(0)==46);press(BTN_REC);keytap(white_keys[15]);assert(notes[0][63]==46);keytap(white_keys[15]);assert(!notes[0][63]);draw();
- press(BTN_HOME);energy();
- patch_default(0);mix=100;master_drive=0;fx=0;crush=0;downsample=1;for(int e=TOM;e<=ENGINE_MAX;e++){patches[0].engine=e;patches[0].attack=1;patches[0].release=180;patches[0].level=110;update_rates(0);panic=1;energy();post(1,1,45,110,0);long sum=0;for(int i=0;i<8;i++)sum+=energy();assert(sum>1000);}
- puts("PASS: piano roll step input, percussion staff toggles, CH/OH and extended drum engines");
+ notes[3][50]=84;turn(ENC_KNOB1,1);assert(roll_oct==3);turn(ENC_KNOB4,1);assert(roll_oct==4);turn(ENC_KNOB4,-1);assert(roll_oct==3);
+ current_track=0;drum_lane=0;press(BTN_REC);for(int d=0;d<DRUM_LANES;d++){drum_lane=d;keytap(white_keys[15]);}
+ assert(drum_mask(&edit,63)==2047);drum_lane=10;keytap(white_keys[15]);assert(drum_mask(&edit,63)==1023);keytap(white_keys[15]);draw();
+ press(BTN_HOME);save();assert(saved_status==1);drum_set(&edit,63,0);restore();assert(drum_mask(&edit,63)==2047);
+ assert(!allowed_patch(1,0)&&allowed_patch(1,20)&&!allowed_patch(2,20)&&!allowed_patch(2,32)&&allowed_patch(2,16));
+ mix=100;master_drive=0;fx=0;crush=0;downsample=1;panic=1;energy();for(int d=0;d<DRUM_LANES;d++)post(1,30,drum_notes[d],100,PRESET_COUNT+d);assert(energy()>0);for(int d=0;d<DRUM_LANES;d++){int found=0;for(int v=0;v<NV;v++)found|=voice[v].active&&voice[v].preset==PRESET_COUNT+d;assert(found);}
+ puts("PASS: octave lock, fixed track roles, 11 simultaneous drum lanes, upper drum bits and storage");
+}
+static void check_v4_migration(void){
+ press(BTN_HOME);for(int i=0;i<PRESET_COUNT;i++)patch_default(i);
+ for(int q=0;q<PROJECTS;q++)project_init(&projects[q]);
+ project_id=0;edit_pattern=0;
+ edit.length=64;for(int t=0;t<4;t++)tracks[t].length=64;
+ track_preset[0]=32;track_preset[1]=40;track_preset[2]=20;track_preset[3]=16;
+ notes[0][63]=36;notes[1][63]=42;notes[2][63]=40;notes[3][63]=60;velocity[0][63]=90;velocity[1][63]=110;
+ snapshot.common.magic=0x44464d34;for(int i=0;i<PRESET_COUNT;i++)snapshot.common.patch[i]=patches[i];
+ snapshot.slot=0;snapshot.used=encode_projects_version(0);assert(snapshot.used<sizeof(snapshot.data));settings_save(&snapshot,sizeof(snapshot));
+ restore();assert(edit.length==64&&drum_mask(&edit,63)==5&&velocity[0][63]==110&&notes[1][63]==40&&notes[2][63]==60&&track_preset[1]==20&&track_preset[2]==16);
+ uint32_t magic;memcpy(&magic,flash,sizeof(magic));assert(magic==0x44464d34);save();assert(saved_status==1);restore();assert(drum_mask(&edit,63)==5);
+ printf("PASS: v4/v0.5 exact RLE migration to role layout; project RAM %zu bytes, pattern %zu bytes\n",sizeof(projects),sizeof(Pattern));
 }
 static void check_navigation(void){
- press(BTN_HOME);project_open(0);current_track=0;pattern_init(&edit);edit.length=64;tracks[0].length=64;patch_default(32);track_preset[0]=32;
+ press(BTN_HOME);project_open(0);current_track=0;drum_lane=0;pattern_init(&edit);edit.length=64;tracks[0].length=64;patch_default(32);track_preset[0]=32;
  // SEL is a modifier on hold, not an accidental patch assignment or action.
  selected=16;held=1u<<BTN_SEL;pressed=held;tick();assert(shift_down&&track_preset[0]==32);for(int i=0;i<4;i++)tick();held=0;tick();assert(track_preset[0]==32);held=1u<<BTN_SEL;pressed=held;tick();
  press(BTN_SEQ);assert(page==SEQ&&bank==7&&!rec);held=0;tick();assert(!shift_down&&notes[0][0]==0&&track_preset[0]==32);
  held=1u<<BTN_SEL;pressed=held;tick();press(BTN_ENV);held=0;tick();assert(bank==1);
- press(BTN_REC);assert(rec);for(int i=0;i<16;i++){assert(white_step(white_keys[i])==i);keytap(white_keys[i]);assert(notes[0][i]==36);}
+ press(BTN_REC);assert(rec);for(int i=0;i<16;i++){assert(white_step(white_keys[i])==i);keytap(white_keys[i]);assert(drum_mask(&edit,i)==1);}
  // Black keys aren't notes in grid mode: page, track, mute, clear, audition, follow, undo.
  keytap(black_keys[1]);assert(step_page==1);
- keytap(white_keys[15]);assert(notes[0][31]==36);
- kp=1u<<white_keys[15];tick();assert(pad_active());turn(ENC_KNOB2,-10);assert(velocity[0][31]==90);kr=1u<<white_keys[15];tick();assert(notes[0][31]==36&&velocity[0][31]==90);
- keytap(black_keys[8]);assert(notes[0][31]==36&&velocity[0][31]==100);
- keytap(black_keys[5]);assert(!notes[0][31]);keytap(black_keys[8]);assert(notes[0][31]==36);
+ keytap(white_keys[15]);assert(notes[0][31]==1);
+ kp=1u<<white_keys[15];tick();assert(pad_active());turn(ENC_KNOB2,-10);assert(velocity[0][31]==90);kr=1u<<white_keys[15];tick();assert(notes[0][31]==1&&velocity[0][31]==90);
+ keytap(black_keys[8]);assert(notes[0][31]==1&&velocity[0][31]==100);
+ keytap(black_keys[5]);assert(!notes[0][31]);keytap(black_keys[8]);assert(notes[0][31]==1);
  keytap(black_keys[3]);assert(current_track==1);keytap(black_keys[4]);assert(tracks[1].mute);
  // Shift + white jumps cursor without toggling any note; shift+presets directly assigns.
- held=1u<<BTN_SEL;pressed=held;tick();keytap(white_keys[4]);assert(step_cursor==20&&!notes[1][20]);turn(ENC_PRESETS,1);assert(track_preset[1]==37);held=0;tick();assert(bank==1&&notes[1][20]==0);
+ held=1u<<BTN_SEL;pressed=held;tick();keytap(white_keys[4]);assert(step_cursor==20&&!notes[1][20]);turn(ENC_PRESETS,1);assert(track_preset[1]==21);held=0;tick();assert(bank==1&&notes[1][20]==0);
  press(BTN_PLAY);energy();held=1u<<BTN_SEL;pressed=held;tick();press(BTN_HOME);held=0;tick();assert(page==HOME&&play);
  press(BTN_HOME);assert(!play);
  puts("PASS: physical white/black keys, deferred SEL, direct pages, held step edit, undo, mute, live navigation");
@@ -180,4 +196,5 @@ int main(void){
  check_64();
  check_roll();
  check_navigation();
+ check_v4_migration();
 }
