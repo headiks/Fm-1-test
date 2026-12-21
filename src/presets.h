@@ -3,7 +3,8 @@
 #include <stdint.h>
 /* Engine, attack/release ms, brightness, modulation, vibrato, noise, drive. */
 typedef struct { const char *name; uint8_t engine; uint16_t attack, release; uint8_t bright, mod, vib, noise, drive; } Preset;
-enum { FLUTE, BOW, CELLO, REED, PIANO, BASS, PAD, BELL, KICK, SNARE, HAT, NOISE, SAMPLE };
+enum { FLUTE, BOW, CELLO, REED, PIANO, BASS, PAD, BELL, KICK, SNARE, HAT, NOISE, SAMPLE, TOM, RIM, RIDE, CRASH, COWBELL, CLAP, SHAKER, OPENHAT };
+#define ENGINE_MAX OPENHAT
 static const Preset presets[] = {
  {"Night Flute",FLUTE,42,220,38,12,24,18,0},{"Breath Pipe",FLUTE,22,150,78,20,13,38,0},{"Hollow Flute",FLUTE,85,380,22,7,30,10,0},{"Dust Whistle",FLUTE,12,90,95,33,8,45,12},
  {"Cold Violin",BOW,81,300,75,20,27,6,0},{"Broken Bow",BOW,32,220,112,40,17,28,21},{"Distant Strings",BOW,240,900,35,12,19,3,0},{"Tremolo Bow",BOW,48,180,90,54,60,8,8},

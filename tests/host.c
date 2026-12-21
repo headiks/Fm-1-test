@@ -63,9 +63,9 @@ static void check_controls(void){
  validate();panic=1;energy();for(int i=0;i<NV;i++)post(1,1,50+i,127,1);for(int j=0;j<100;j++)energy();
  puts("PASS: all panel buttons, seven encoders, ADSR, filter, FM, effects, arp note lifecycle, track and step edits, save/restore, patch reset, bounds");
 }
-static void boundary(void){count=0;seq_step=0;seq_started=1;energy();}
+static void boundary(void){count=0;seq_step=(uint8_t)((bar_view+1)*16);seq_started=1;energy();}
 static void check_projects(void){
- press(BTN_HOME);project_open(0);edit_pattern=0;active_pattern=0;project.pat[1].bars=1;project.pat[2].bars=1;
+ press(BTN_HOME);project_open(0);edit_pattern=0;active_pattern=0;project.pat[1].length=16;project.pat[2].length=16;
  page=SEQ;bank=3;turn(ENC_KNOB1,1);assert(edit_pattern==1&&active_pattern==1);
  // Editing a different pattern does not change playing pattern; pad launch is quantized.
  press(BTN_PLAY);energy();assert(active_pattern==1);
@@ -76,7 +76,7 @@ static void check_projects(void){
  assert(project.pat[5].note[0][0]==edit.note[0][0]&&project.pat[5].tr[2].mute==edit.tr[2].mute);
  pattern_action=2;press(BTN_SEL);assert(!populated(&project.pat[2])&&populated(&project.pat[5]));
  // 2 bars x 2 repeats followed by a one-bar second clip, then loop.
- project.chain_len=2;project.chain[0]=5;project.chain[1]=0;project.repeats[0]=2;project.repeats[1]=1;project.pat[5].bars=2;
+ project.chain_len=2;project.chain[0]=5;project.chain[1]=0;project.repeats[0]=2;project.repeats[1]=1;project.pat[5].length=32;
  page=SEQ;bank=4;song_mode=0;press(BTN_SEL);assert(song_mode);press(BTN_PLAY);energy();
  assert(active_pattern==5&&song_pos==0&&bar_view==0);
  boundary();assert(active_pattern==5&&bar_view==1);
@@ -88,7 +88,7 @@ static void check_projects(void){
  press(BTN_HOME);energy();
  // Slot copy, isolation, per-project tempo, persistence and v2 migration.
  bpm=123;page=SEQ;bank=5;project_target=1;project_action=1;press(BTN_SEL);
- assert(project_id==1&&bpm==123&&projects[1].pat[5].bars==2);
+ assert(project_id==1&&bpm==123&&projects[1].pat[5].length==32);
  projects[1].pat[5].note[0][0]=77;assert(projects[0].pat[5].note[0][0]!=77);
  bpm=151;press(BTN_SAVE);assert(saved_status==1&&flashlen==sizeof(Settings));
  projects[1].pat[5].note[0][0]=0;restore();assert(project_id==1&&bpm==151&&projects[1].pat[5].note[0][0]==77);
@@ -97,9 +97,45 @@ static void check_projects(void){
  for(int p=0;p<=SMP;p++){page=p;for(bank=0;bank<banks();bank++)draw();}
  LegacySettings old_data={.magic=0x44464d32,.tempo=91,.preset=4};
  for(int i=0;i<PRESET_COUNT;i++)old_data.patch[i]=patches[i];
- for(int t=0;t<TRACKS;t++){old_data.track[t]=(Track){16,75,100,127,0};old_data.pt[t]=default_sounds[t];for(int i=0;i<STEPS;i++)old_data.vel[t][i]=100;}
+ for(int t=0;t<TRACKS;t++){old_data.track[t]=(Track){16,75,100,127,0};old_data.pt[t]=default_sounds[t];for(int i=0;i<PAGE_STEPS;i++)old_data.vel[t][i]=100;}
  old_data.pat[0][0]=63;settings_save(&old_data,sizeof(old_data));restore();assert(project_id==0&&bpm==91&&notes[0][0]==63&&selected==4);
  printf("PASS: %d projects x %d patterns; beat-boundary launch, chain bars/repeats/loop, copy/clear, isolation, migration, all display bounds; settings %zu/%u bytes\n",PROJECTS,PATTERNS,sizeof(Settings),SETTINGS_MAX);
+}
+static void check_64(void){
+ press(BTN_HOME);project_open(0);edit_pattern=0;active_pattern=0;current_track=0;pattern_init(&edit);edit.length=64;
+ tracks[0].length=64;notes[0][63]=48;velocity[0][63]=87;
+ press(BTN_PLAY);energy();assert(step_view==0);
+ for(int i=1;i<64;i++){count=0;energy();assert(step_view==i&&track_playhead[0]==i);}
+ assert(track_hit[0]==87);count=0;energy();assert(step_view==0);
+ edit.length=7;for(int i=0;i<9;i++){count=0;energy();assert(step_view<7);}
+ press(BTN_HOME);energy();edit.length=64;
+ press(BTN_REC);for(int i=0;i<3;i++)press(BTN_OCT_UP);assert(step_page==3);
+ kp=1u<<14;tick();assert(notes[0][62]!=0&&step_cursor==62);
+ turn(ENC_KNOB1,1);assert(step_cursor==63&&step_page==3);
+ press(BTN_HOME);page=SEQ;bank=6;page_target=1;page_action=0;press(BTN_SEL);assert(notes[0][31]==48&&velocity[0][31]==87);
+ page_action=1;press(BTN_SEL);assert(!notes[0][63]&&notes[0][31]==48);
+ // Restore full dense 64-step rows losslessly, including inactive step velocity.
+ for(int i=0;i<STEPS;i++){notes[0][i]=i+1;velocity[0][i]=128-i-1;}notes[0][23]=0;
+ save();assert(saved_status==1&&flashlen==SETTINGS_MAX);unsigned used=storage_used;
+ notes[0][63]=1;velocity[0][23]=1;restore();assert(notes[0][63]==64&&velocity[0][23]==104&&notes[0][23]==0);
+ // A full-capacity random-like project cannot fit; never write over the previous save.
+ for(int q=0;q<PROJECTS;q++)for(int n=0;n<PATTERNS;n++)for(int t=0;t<TRACKS;t++)for(int i=0;i<STEPS;i++){projects[q].pat[n].note[t][i]=(i*17+n)%127+1;projects[q].pat[n].vel[t][i]=(i*11+t)%127+1;}
+ save();assert(saved_status==4&&storage_used==used);restore();assert(notes[0][63]==64);
+ // v3 exact old layout migration, length in bars converted to 16ths.
+ static OldSettings old3;old3.common.magic=0x44464d33;old3.common.preset=3;old3.slot=1;
+ for(int q=0;q<PROJECTS;q++){OldProject *p=&old3.slots[q];p->tempo=99;p->saved_pattern=5;p->chain_len=1;p->repeats[0]=1;for(int n=0;n<PATTERNS;n++){p->pat[n].bars=4;for(int t=0;t<TRACKS;t++){p->pat[n].tr[t]=(Track){16,75,100,127,0};for(int i=0;i<16;i++)p->pat[n].vel[t][i]=100;}}}
+ old3.slots[1].pat[5].note[2][15]=92;old3.slots[1].pat[5].vel[2][15]=73;settings_save(&old3,sizeof(old3));restore();
+ assert(project_id==1&&edit_pattern==5&&edit.length==64&&notes[2][15]==92&&velocity[2][15]==73&&notes[2][16]==0&&velocity[2][63]==100);
+ printf("PASS: 64 steps, variable length, pages/REC/copy/clear, lossless compressed save, overflow preserves save, exact v3 migration; example %u/%u bytes\n",used,SETTINGS_MAX);
+}
+static void check_roll(void){
+ press(BTN_HOME);project_open(0);page=SEQ;bank=7;current_track=3;track_preset[3]=16;step_cursor=48;step_page=3;roll_oct=3;follow_page=0;
+ press(BTN_REC);assert(rec&&bank==7);kp=1;tick();assert(notes[3][48]==53&&step_cursor==49);kr=1;tick();
+ press(BTN_REC);assert(!rec);press(BTN_SEL);assert(notes[3][49]==48);
+ current_track=0;track_preset[0]=41;patch_default(41);assert(drum_engine(0)&&!strcmp(drum_code(0),"OH")&&drum_note(0)==46);press(BTN_REC);kp=1u<<15;tick();assert(notes[0][63]==46);kp=1u<<15;tick();assert(!notes[0][63]);draw();
+ press(BTN_HOME);energy();
+ patch_default(0);mix=100;master_drive=0;fx=0;crush=0;downsample=1;for(int e=TOM;e<=ENGINE_MAX;e++){patches[0].engine=e;patches[0].attack=1;patches[0].release=180;patches[0].level=110;update_rates(0);panic=1;energy();post(1,1,45,110,0);long sum=0;for(int i=0;i<8;i++)sum+=energy();assert(sum>1000);}
+ puts("PASS: piano roll step input, percussion staff toggles, CH/OH and extended drum engines");
 }
 int main(void){
  setup();
@@ -120,4 +156,6 @@ int main(void){
  now=100;loop();puts("PASS: 48 presets, release, clipping, sample capture/playback, sequencer, queue overflow");
  check_controls();
  check_projects();
+ check_64();
+ check_roll();
 }

@@ -85,6 +85,7 @@ const assert=require('node:assert/strict');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.ok(await page.locator('#device-scroll').evaluate(e=>e.scrollWidth>e.clientWidth));
   assert.deepEqual(errors,[]);
+  await require('./manual.cjs')(browser);
   console.log('PASS actual C/WASM panel: power, 27 keys, 14 buttons, 8 knobs, encoder display update, key hold/release, playback, patterns, song, projects, live mirror and mobile');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

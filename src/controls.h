@@ -4,13 +4,20 @@ typedef struct {
  uint32_t magic;
  Patch patch[PRESET_COUNT];
  Track track[TRACKS];
- uint8_t pat[TRACKS][STEPS],vel[TRACKS][STEPS],pt[TRACKS];
+ uint8_t pat[TRACKS][PAGE_STEPS],vel[TRACKS][PAGE_STEPS],pt[TRACKS];
  uint16_t tempo;
  uint8_t preset,fx,mix,swing,delay_time,feedback,drive,width,crush,downsample,tremolo,trem_rate,live_vel,transpose,backlight,arp_on,arp_order,arp_rate,arp_oct,arp_gate,sample_start,sample_end,sample_reverse,sample_level,base_note;
 } LegacySettings;
-typedef struct {LegacySettings common;Project slots[PROJECTS];uint8_t slot;} Settings;
-static Settings snapshot;
-_Static_assert(sizeof(Settings)<=SETTINGS_MAX,"Project storage exceeds flash settings budget");
+/* Keep exact previous on-flash formats; new format is bounded and losslessly compressed. */
+typedef struct {Track tr[TRACKS];uint8_t note[TRACKS][PAGE_STEPS],vel[TRACKS][PAGE_STEPS],sound[TRACKS],bars;} OldPattern;
+typedef struct {OldPattern pat[PATTERNS];uint8_t chain[CHAIN_MAX],repeats[CHAIN_MAX],chain_len,song,saved_pattern,swing;uint16_t tempo;} OldProject;
+typedef struct {LegacySettings common;OldProject slots[PROJECTS];uint8_t slot;} OldSettings;
+typedef struct {LegacySettings common;uint16_t used;uint8_t slot,follow;uint8_t data[SETTINGS_MAX-sizeof(LegacySettings)-4];} Settings;
+static union {Settings current;OldSettings v3;LegacySettings v2;} flash_image;
+#define snapshot (flash_image.current)
+_Static_assert(sizeof(Settings)==SETTINGS_MAX,"Project storage exceeds flash settings budget");
+_Static_assert(sizeof(OldSettings)==8624,"v3 migration layout changed");
+static uint16_t storage_used;
 static void patch_default(int i){
  const Preset *p=&presets[i];
  patches[i]=(Patch){.attack=p->attack,.decay=200,.release=p->release,.engine=p->engine,.bright=p->bright,.mod=p->mod,.vib=p->vib,.noise=p->noise,.drive=p->drive,.sustain=127,.cutoff=100,.ratio=1,.lfo_rate=4,.level=110};
@@ -20,7 +27,7 @@ static void pattern_init(Pattern *p){
   p->tr[t]=(Track){16,75,100,127,0};p->sound[t]=default_sounds[t];
   for(int j=0;j<STEPS;j++){p->note[t][j]=0;p->vel[t][j]=100;}
  }
- p->bars=1;
+ p->length=16;
 }
 static void project_init(Project *p){
  for(int n=0;n<PATTERNS;n++)pattern_init(&p->pat[n]);
@@ -31,7 +38,7 @@ static void project_sync(void){project.tempo=bpm;project.swing=swing;project.sav
 static void project_open(int id){
  project_id=id;project_target=id;edit_pattern=project.saved_pattern;active_pattern=edit_pattern;
  bpm=project.tempo;swing=project.swing;song_mode=project.song;
- queued_pattern=NONE;chain_cursor=0;step_cursor=0;song_pos=0;bar_view=0;repeat_view=0;rec=0;panic=1;
+ queued_pattern=NONE;chain_cursor=0;step_cursor=0;step_page=0;song_pos=0;bar_view=0;repeat_view=0;rec=0;panic=1;
 }
 static void launch(int n){
  edit_pattern=n;song_mode=0;
@@ -57,7 +64,7 @@ static void project_execute(void){
 static void validate(void){
  for(int i=0;i<PRESET_COUNT;i++){
   Patch *p=&patches[i];
-  p->engine=clamp(p->engine,0,SAMPLE);p->attack=clamp(p->attack,1,2000);p->decay=clamp(p->decay,1,2000);p->release=clamp(p->release,1,2000);
+  p->engine=clamp(p->engine,0,ENGINE_MAX);p->attack=clamp(p->attack,1,2000);p->decay=clamp(p->decay,1,2000);p->release=clamp(p->release,1,2000);
   p->bright=clamp(p->bright,0,127);p->mod=clamp(p->mod,0,127);p->vib=clamp(p->vib,0,127);p->noise=clamp(p->noise,0,127);p->drive=clamp(p->drive,0,127);p->sustain=clamp(p->sustain,0,127);p->cutoff=clamp(p->cutoff,0,127);p->resonance=clamp(p->resonance,0,100);p->ratio=clamp(p->ratio,1,8);p->lfo_rate=clamp(p->lfo_rate,0,100);p->lfo_wave=clamp(p->lfo_wave,0,2);p->lfo_target=clamp(p->lfo_target,0,2);p->level=clamp(p->level,0,127);
   update_rates(i);
  }
@@ -67,9 +74,9 @@ static void validate(void){
   j->chain_len=clamp(j->chain_len,1,CHAIN_MAX);
   for(int n=0;n<CHAIN_MAX;n++){j->chain[n]=clamp(j->chain[n],0,PATTERNS-1);j->repeats[n]=clamp(j->repeats[n],1,8);}
   for(int n=0;n<PATTERNS;n++){
-   Pattern *a=&j->pat[n];a->bars=clamp(a->bars,1,4);
+   Pattern *a=&j->pat[n];a->length=clamp(a->length,1,STEPS);
    for(int t=0;t<TRACKS;t++){
-    Track *p=&a->tr[t];p->length=clamp(p->length,1,16);p->gate=clamp(p->gate,1,100);p->chance=clamp(p->chance,0,100);p->level=clamp(p->level,0,127);p->mute=!!p->mute;
+    Track *p=&a->tr[t];p->length=clamp(p->length,1,STEPS);p->gate=clamp(p->gate,1,100);p->chance=clamp(p->chance,0,100);p->level=clamp(p->level,0,127);p->mute=!!p->mute;
     a->sound[t]=clamp(a->sound[t],0,PRESET_COUNT-1);
     for(int s=0;s<STEPS;s++){a->note[t][s]=clamp(a->note[t][s],0,127);a->vel[t][s]=clamp(a->vel[t][s],1,127);}
    }
@@ -81,40 +88,69 @@ static void validate(void){
 }
 #define GLOBALS(X) X(fx,fx) X(mix,mix) X(swing,swing) X(delay_time,delay_time) X(feedback,feedback) X(drive,master_drive) X(width,width) X(crush,crush) X(downsample,downsample) X(tremolo,tremolo) X(trem_rate,trem_rate) X(live_vel,live_vel) X(transpose,transpose) X(backlight,backlight) X(arp_on,arp_on) X(arp_order,arp_order) X(arp_rate,arp_rate) X(arp_oct,arp_oct) X(arp_gate,arp_gate) X(sample_start,sample_start) X(sample_end,sample_end) X(sample_reverse,sample_reverse) X(sample_level,sample_level) X(base_note,base_note)
 static uint8_t saved_status;
+#include "storage.h"
 static void save(void){
  if(play||capture||keys()){saved_status=2;return;}
- panic=1;project_sync();LegacySettings *s=&snapshot.common;s->magic=0x44464d33;s->tempo=bpm;s->preset=selected;
+ panic=1;project_sync();LegacySettings *s=&snapshot.common;s->magic=0x44464d34;s->tempo=bpm;s->preset=selected;
  #define STORE(a,b) s->a=b;
  GLOBALS(STORE)
  #undef STORE
  for(int i=0;i<PRESET_COUNT;i++)s->patch[i]=patches[i];
- for(int q=0;q<PROJECTS;q++)snapshot.slots[q]=projects[q];
- snapshot.slot=project_id;
+ snapshot.slot=project_id;snapshot.follow=follow_page;
+ int size=encode_projects();
+ if(size<0){saved_status=4;return;}
+ snapshot.used=size;storage_used=sizeof(LegacySettings)+4+size;
+ for(unsigned i=size;i<sizeof(snapshot.data);i++)snapshot.data[i]=0;
  saved_status=settings_save(&snapshot,sizeof(snapshot))?3:1;
+}
+static void migrate_pattern(Pattern *d,const OldPattern *p){
+ pattern_init(d);d->length=clamp(p->bars,1,4)*PAGE_STEPS;
+ for(int t=0;t<TRACKS;t++){d->tr[t]=p->tr[t];d->sound[t]=p->sound[t];for(int i=0;i<PAGE_STEPS;i++){d->note[t][i]=p->note[t][i];d->vel[t][i]=p->vel[t][i];}}
 }
 static void restore(void){
  LegacySettings *s=&snapshot.common;
- int v3=!settings_load(&snapshot,sizeof(snapshot))&&s->magic==0x44464d33;
- if(v3||(!settings_load(s,sizeof(*s))&&s->magic==0x44464d32)){
+ int v4=!settings_load(&snapshot,sizeof(snapshot))&&s->magic==0x44464d34&&snapshot.used<=sizeof(snapshot.data)&&decode_projects(0);
+ int v3=0;
+ if(!v4)v3=!settings_load(&flash_image.v3,sizeof(OldSettings))&&s->magic==0x44464d33;
+ if(v4||v3||(!settings_load(&flash_image.v2,sizeof(LegacySettings))&&s->magic==0x44464d32)){
   selected=s->preset;
   #define LOAD(a,b) b=s->a;
   GLOBALS(LOAD)
   #undef LOAD
   for(int i=0;i<PRESET_COUNT;i++)patches[i]=s->patch[i];
-  if(v3){for(int q=0;q<PROJECTS;q++)projects[q]=snapshot.slots[q];project_id=clamp(snapshot.slot,0,PROJECTS-1);}
-  else{
+  if(v4){decode_projects(1);project_id=clamp(snapshot.slot,0,PROJECTS-1);follow_page=!!snapshot.follow;storage_used=sizeof(LegacySettings)+4+snapshot.used;}
+  else if(v3){
+   for(int q=0;q<PROJECTS;q++){
+    Project *d=&projects[q];const OldProject *p=&flash_image.v3.slots[q];project_init(d);
+    for(int n=0;n<PATTERNS;n++)migrate_pattern(&d->pat[n],&p->pat[n]);
+    for(int n=0;n<CHAIN_MAX;n++){d->chain[n]=p->chain[n];d->repeats[n]=p->repeats[n];}
+    d->chain_len=p->chain_len;d->song=p->song;d->saved_pattern=p->saved_pattern;d->swing=p->swing;d->tempo=p->tempo;
+   }
+   project_id=clamp(flash_image.v3.slot,0,PROJECTS-1);
+  }else{
    project_id=0;edit_pattern=0;project_init(&projects[0]);
-   for(int t=0;t<TRACKS;t++){tracks[t]=s->track[t];track_preset[t]=s->pt[t];for(int i=0;i<STEPS;i++){notes[t][i]=s->pat[t][i];velocity[t][i]=s->vel[t][i];}}
+   for(int t=0;t<TRACKS;t++){tracks[t]=s->track[t];track_preset[t]=s->pt[t];for(int i=0;i<PAGE_STEPS;i++){notes[t][i]=s->pat[t][i];velocity[t][i]=s->vel[t][i];}}
    project.tempo=s->tempo;project.swing=s->swing;
   }
   validate();project_open(project_id);
  }
 }
-static int banks(void){return page==SEQ?6:page==EDIT||page==FX?3:page==ARP?2:1;}
+static int drum_engine(int t){int e=patches[track_preset[t]].engine;return is_drum_engine(e);}
+static const char *drum_code(int t){
+ int n=track_preset[t],e=patches[n].engine;
+ if(e==KICK)return "BD";
+ if(e>=TOM){static const char *codes[]={"TM","RS","RD","CY","CB","CP","SH","OH"};return codes[e-TOM];}
+ if(e==SNARE)return n==38?"CP":"SD";
+ if(e==HAT)return n==41?"OH":n==43?"SH":"CH";
+ return "--";
+}
+static uint8_t drum_note(int t){int n=track_preset[t],e=patches[n].engine;if(e>=TOM){static const uint8_t nn[]={45,37,51,49,56,39,70,46};return nn[e-TOM];}return e==KICK?36:e==SNARE?(n==38?39:38):n==41?46:n==43?70:42;}
+static void roll_fit(void){int n=notes[current_track][step_cursor];if(n)roll_oct=clamp(n/12-1,0,9);}
+static int banks(void){return page==SEQ?8:page==EDIT||page==FX?3:page==ARP?2:1;}
 typedef struct {const char *name; int value,lo,hi,step; const char *label;} Param;
 #define PAR(label_,var,lo_,hi_,step_) do{int val=var;if(delta){var=clamp(val+delta*(step_),lo_,hi_);val=var;}return (Param){label_,val,lo_,hi_,step_,0};}while(0)
 #define OPT(label_,var,lo_,hi_,names) do{int val=var;if(delta){var=clamp(val+delta,lo_,hi_);val=var;}return (Param){label_,val,lo_,hi_,1,names[val]};}while(0)
-static const char *pactions[]={"LAUNCH","COPY","CLEAR"},*jactions[]={"OPEN","COPY","RESET"};
+static const char *pactions[]={"LAUNCH","COPY","CLEAR"},*jactions[]={"OPEN","COPY","RESET"},*pageactions[]={"COPY","CLEAR"};
 static const char *onoff[]={"OFF","ON"},*waves[]={"SINE","SQUARE","SAW"},*targets[]={"PITCH","AMP","FILTER"},*orders[]={"UP","DOWN","UP/DOWN","RANDOM"},*rates[]={"1/4","1/8","1/16","1/32"};
 static Param param(int k,int delta){
  Patch *p=&patches[selected];Track *t=&tracks[current_track];int s=step_cursor;
@@ -122,7 +158,7 @@ static Param param(int k,int delta){
  switch(page){
  case HOME: switch(k){case 0:PAR("TEMPO BPM",bpm,40,200,1);case 1:PAR("ECHO MIX",fx,0,127,3);case 2:PAR("MIX LEVEL",mix,0,127,2);default:PAR("LIVE VELOCITY",live_vel,1,127,1);}
  case EDIT:
-  if(bank==0)switch(k){case 0:OPT("ENGINE",p->engine,0,SAMPLE,engines);case 1:PAR("BRIGHTNESS",p->bright,0,127,1);case 2:PAR("FM INDEX",p->mod,0,127,1);default:PAR("FM RATIO",p->ratio,1,8,1);}
+  if(bank==0)switch(k){case 0:OPT("ENGINE",p->engine,0,ENGINE_MAX,engines);case 1:PAR("BRIGHTNESS",p->bright,0,127,1);case 2:PAR("FM INDEX",p->mod,0,127,1);default:PAR("FM RATIO",p->ratio,1,8,1);}
   if(bank==1)switch(k){case 0:PAR("CUTOFF",p->cutoff,0,127,1);case 1:PAR("RESONANCE",p->resonance,0,100,1);case 2:PAR("NOISE",p->noise,0,127,1);default:PAR("DRIVE",p->drive,0,127,1);}
   switch(k){case 0:PAR("PATCH LEVEL",p->level,0,127,1);case 1:PAR("BRIGHTNESS",p->bright,0,127,1);case 2:PAR("FM INDEX",p->mod,0,127,1);default:PAR("DRIVE",p->drive,0,127,1);}
  case ENV:switch(k){case 0:PAR("ATTACK ms",p->attack,1,2000,5);case 1:PAR("DECAY ms",p->decay,1,2000,5);case 2:PAR("SUSTAIN",p->sustain,0,127,1);default:PAR("RELEASE ms",p->release,1,2000,5);}
@@ -136,12 +172,14 @@ static Param param(int k,int delta){
   if(!bank)switch(k){case 0:OPT("ARP",arp_on,0,1,onoff);case 1:OPT("ORDER",arp_order,0,3,orders);case 2:OPT("RATE",arp_rate,0,3,rates);default:PAR("OCTAVES",arp_oct,1,4,1);}
   switch(k){case 0:PAR("GATE %",arp_gate,1,100,1);case 1:PAR("TEMPO BPM",bpm,40,200,1);case 2:PAR("VELOCITY",live_vel,1,127,1);default:OPT("ARP",arp_on,0,1,onoff);}
  case SEQ:
-  if(!bank)switch(k){case 0:PAR("LENGTH",t->length,1,16,1);case 1:PAR("SWING %",swing,0,45,1);case 2:PAR("CHANCE %",t->chance,0,100,1);default:PAR("GATE %",t->gate,1,100,1);}
-  if(bank==1)switch(k){case 0:PAR("STEP 0-15",step_cursor,0,15,1);case 1:PAR("NOTE 0=OFF",notes[current_track][s],0,127,1);case 2:PAR("STEP VELOCITY",velocity[current_track][s],1,127,1);default:PAR("NEW NOTE",base_note,1,127,1);}
+  if(!bank)switch(k){case 0:PAR("TRACK LENGTH",t->length,1,64,1);case 1:PAR("SWING %",swing,0,45,1);case 2:PAR("CHANCE %",t->chance,0,100,1);default:PAR("GATE %",t->gate,1,100,1);}
+  if(bank==1)switch(k){case 0:PAR("STEP 0-63",step_cursor,0,63,1);case 1:PAR("NOTE 0=OFF",notes[current_track][s],0,127,1);case 2:PAR("STEP VELOCITY",velocity[current_track][s],1,127,1);default:PAR("NEW NOTE",base_note,1,127,1);}
   if(bank==2)switch(k){case 0:PAR("TRACK LEVEL",t->level,0,127,1);case 1:OPT("MUTE",t->mute,0,1,onoff);case 2:PAR("TRACK PATCH",track_preset[current_track],0,PRESET_COUNT-1,1);default:PAR("TEMPO BPM",bpm,40,200,1);}
-  if(bank==3)switch(k){case 0:PAR("PATTERN 0-15",edit_pattern,0,15,1);case 1:PAR("COPY TO 0-15",copy_target,0,15,1);case 2:OPT("ACTION",pattern_action,0,2,pactions);default:PAR("BARS",edit.bars,1,4,1);}
+  if(bank==3)switch(k){case 0:PAR("PATTERN 0-15",edit_pattern,0,15,1);case 1:PAR("COPY TO 0-15",copy_target,0,15,1);case 2:OPT("ACTION",pattern_action,0,2,pactions);default:PAR("PAT LENGTH",edit.length,1,64,1);}
   if(bank==4)switch(k){case 0:PAR("SLOT 0-15",chain_cursor,0,15,1);case 1:PAR("PATTERN 0-15",project.chain[chain_cursor],0,15,1);case 2:PAR("REPEATS",project.repeats[chain_cursor],1,8,1);default:PAR("CHAIN LENGTH",project.chain_len,1,16,1);}
-  switch(k){case 0:PAR("PROJECT 0-2",project_target,0,2,1);case 1:OPT("ACTION",project_action,0,2,jactions);case 2:PAR("TEMPO BPM",bpm,40,200,1);default:PAR("SWING %",swing,0,45,1);}
+  if(bank==5)switch(k){case 0:PAR("PROJECT 0-2",project_target,0,2,1);case 1:OPT("ACTION",project_action,0,2,jactions);case 2:PAR("TEMPO BPM",bpm,40,200,1);default:PAR("SWING %",swing,0,45,1);}
+  if(bank==6)switch(k){case 0:PAR("PAGE 0-3",step_page,0,3,1);case 1:OPT("FOLLOW",follow_page,0,1,onoff);case 2:PAR("COPY TO 0-3",page_target,0,3,1);default:OPT("ACTION",page_action,0,1,pageactions);}
+  switch(k){case 0:PAR("STEP 0-63",step_cursor,0,63,1);case 1:PAR("NOTE 0=OFF",notes[current_track][s],0,127,1);case 2:PAR("VELOCITY",velocity[current_track][s],1,127,1);default:PAR("OCTAVE",roll_oct,0,9,1);}
  case SMP:switch(k){case 0:PAR("START %",sample_start,0,sample_end-1,1);case 1:PAR("END %",sample_end,sample_start+1,100,1);case 2:OPT("REVERSE",sample_reverse,0,1,onoff);default:PAR("SAMPLE LEVEL",sample_level,0,100,1);}
  }
  return (Param){"",0,0,1,1,0};
@@ -152,7 +190,7 @@ static Param param(int k,int delta){
 void setup(void){
  for(int i=0;i<PRESET_COUNT;i++)patch_default(i);
  for(int q=0;q<PROJECTS;q++)project_init(&projects[q]);
- for(int t=0;t<TRACKS;t++)for(int i=0;i<STEPS;i++)projects[0].pat[0].note[t][i]=default_notes[t][i];
+ for(int t=0;t<TRACKS;t++)for(int i=0;i<PAGE_STEPS;i++)projects[0].pat[0].note[t][i]=default_notes[t][i];
  projects[0].pat[1]=projects[0].pat[0];projects[0].pat[1].note[3][12]=43;projects[0].pat[1].note[0][14]=36;
  projects[0].pat[2]=projects[0].pat[0];projects[0].pat[2].tr[2].mute=1;projects[0].pat[2].note[3][4]=0;
  projects[0].chain_len=3;
@@ -161,36 +199,60 @@ void setup(void){
 static void menu(uint8_t p){if(page==p)bank=(bank+1)%banks();else{page=p;bank=0;}saved_status=0;message=MSG_NONE;dirty=1;}
 void loop(void){
  int n=encoder(ENC_PRESETS);if(n){selected=clamp(selected+n,0,PRESET_COUNT-1);dirty=1;}
- n=encoder(ENC_SELECT);if(n){if(page==HOME)selected=clamp(selected+n,0,PRESET_COUNT-1);else bank=clamp(bank+n,0,banks()-1);if(page==SEQ&&bank>=3)rec=0;message=MSG_NONE;dirty=1;}
- n=encoder(ENC_ALGORITHM);if(n){if(page==EDIT)patches[selected].engine=clamp(patches[selected].engine+n,0,SAMPLE);else current_track=clamp(current_track+n,0,TRACKS-1);dirty=1;}
- for(int k=0;k<4;k++){n=encoder(ENC_KNOB1+k);if(n){message=MSG_NONE;param(k,n);if(!play&&page==SEQ&&bank==3&&k==0)active_pattern=edit_pattern;update_rates(selected);saved_status=0;dirty=1;}}
+ n=encoder(ENC_SELECT);if(n){if(page==HOME)selected=clamp(selected+n,0,PRESET_COUNT-1);else bank=clamp(bank+n,0,banks()-1);if(page==SEQ&&bank>=3&&bank!=7)rec=0;message=MSG_NONE;dirty=1;}
+ n=encoder(ENC_ALGORITHM);if(n){if(page==EDIT)patches[selected].engine=clamp(patches[selected].engine+n,0,ENGINE_MAX);else{current_track=clamp(current_track+n,0,TRACKS-1);if(page==SEQ&&bank==7)roll_fit();}dirty=1;}
+ for(int k=0;k<4;k++){n=encoder(ENC_KNOB1+k);if(n){message=MSG_NONE;param(k,n);if(page==SEQ&&(bank==1||bank==7)&&k==0){step_page=step_cursor/PAGE_STEPS;follow_page=0;}if(page==SEQ&&bank==7&&(k==0||k==1))roll_fit();if(page==SEQ&&bank==6&&k==0){step_cursor=step_page*PAGE_STEPS+(step_cursor%PAGE_STEPS);follow_page=0;}if(!play&&page==SEQ&&bank==3&&k==0)active_pattern=edit_pattern;update_rates(selected);saved_status=0;dirty=1;}}
  if(button_pressed(BTN_SEL)){
   if(page==SEQ&&bank==3)pattern_execute();
   else if(page==SEQ&&bank==4){if(play)message=MSG_STOP;else{song_mode=!song_mode;message=MSG_SONG;}}
   else if(page==SEQ&&bank==5)project_execute();
-  else{if(page==HOME||page==SEQ)track_preset[current_track]=selected;if(page==FX&&bank==2)menu(SMP);else if(page==SMP)menu(FX);else if(page!=HOME)bank=(bank+1)%banks();}
+  else if(page==SEQ&&bank==7){
+   uint8_t *nt=&notes[current_track][step_cursor];*nt=*nt?0:drum_engine(current_track)?drum_note(current_track):(uint8_t)clamp((roll_oct+1)*12,1,127);roll_fit();
+  }
+  else if(page==SEQ&&bank==6){
+   if(play)message=MSG_STOP;
+   else{
+    for(int t=0;t<TRACKS;t++)for(int i=0;i<PAGE_STEPS;i++){
+     int a=step_page*PAGE_STEPS+i,b=page_target*PAGE_STEPS+i;
+     if(page_action){notes[t][a]=0;velocity[t][a]=100;}else{notes[t][b]=notes[t][a];velocity[t][b]=velocity[t][a];}
+    }
+    message=page_action?MSG_CLEARED:MSG_COPIED;
+   }
+  }
+  else{if(page==HOME||page==SEQ)track_preset[current_track]=selected;if(page==FX&&bank==2)menu(SMP);else if(page==SMP)menu(FX);else if(page!=HOME)bank=(bank+1)%banks();if(page==SEQ&&bank>=3&&bank!=7)rec=0;}
   dirty=1;
  }
  if(button_pressed(BTN_PLAY)){play=!play;if(!play){queued_pattern=NONE;active_pattern=edit_pattern;}dirty=1;}
  if(button_pressed(BTN_FX))menu(FX);
- if(button_pressed(BTN_REC)){if(button_held(BTN_FX)){capture=!capture;menu(SMP);selected=PRESET_COUNT-1;}else{rec=!rec;if(rec){page=SEQ;bank=1;}}dirty=1;}
+ if(button_pressed(BTN_REC)){if(button_held(BTN_FX)){capture=!capture;menu(SMP);selected=PRESET_COUNT-1;}else{rec=!rec;if(rec&&!(page==SEQ&&bank==7)){page=SEQ;bank=1;}}dirty=1;}
  if(button_pressed(BTN_ENV))menu(ENV);
  if(button_pressed(BTN_LFO))menu(LFO);
  if(button_pressed(BTN_EDIT))menu(EDIT);
  
  if(button_pressed(BTN_GLO))menu(GLO);
  if(button_pressed(BTN_ARP))menu(ARP);
- if(button_pressed(BTN_SEQ)){menu(SEQ);if(bank>=3)rec=0;}
- if(button_pressed(BTN_OCT_UP)){octave=clamp(octave+1,-3,3);dirty=1;}
- if(button_pressed(BTN_OCT_DOWN)){octave=clamp(octave-1,-3,3);dirty=1;}
+ if(button_pressed(BTN_SEQ)){menu(SEQ);if(bank>=3&&bank!=7)rec=0;if(bank==7)roll_fit();}
+ int oct_move=button_pressed(BTN_OCT_UP)-button_pressed(BTN_OCT_DOWN);
+ if(oct_move){if(page==SEQ&&(bank<3||bank==6||bank==7)){step_page=clamp(step_page+oct_move,0,3);step_cursor=step_page*PAGE_STEPS+(step_cursor%PAGE_STEPS);follow_page=0;}else octave=clamp(octave+oct_move,-3,3);dirty=1;}
  if(button_pressed(BTN_HOME)){page=HOME;bank=0;play=0;capture=0;rec=0;panic=1;queued_pattern=NONE;active_pattern=edit_pattern;dirty=1;}
  if(button_pressed(BTN_SAVE)){if(button_held(BTN_EDIT)){patch_default(selected);update_rates(selected);saved_status=0;}else save();dirty=1;}
  for(int k=0;k<KEY_COUNT;k++){
   if(key_pressed(k)){
    if(page==SEQ&&bank==3&&k<PATTERNS){launch(k);dirty=1;}
    else if(page==SEQ&&bank==4&&k<CHAIN_MAX){chain_cursor=k;dirty=1;}
-   else if(rec&&k<STEPS){step_cursor=k;notes[current_track][k]=notes[current_track][k]?0:(uint8_t)clamp(base_note+12*octave,1,127);dirty=1;}
-   else{key_notes[k]=clamp(KEY_FIRST_NOTE+k+12*octave+transpose-12,0,127);key_on[k]=1;post(1,1,key_notes[k],live_vel,selected);dirty=1;}
+   else if(page==SEQ&&bank==7&&rec){
+    if(drum_engine(current_track)){
+     if(k<PAGE_STEPS){step_cursor=step_page*PAGE_STEPS+k;uint8_t *nt=&notes[current_track][step_cursor];*nt=*nt?0:drum_note(current_track);}
+    }else{
+     uint8_t nt=clamp((roll_oct+1)*12+5+k,1,127);
+     notes[current_track][step_cursor]=nt;velocity[current_track][step_cursor]=live_vel;key_notes[k]=nt;key_on[k]=1;
+     post(1,1,nt,live_vel,track_preset[current_track]);
+     step_cursor=(step_cursor+1)%STEPS;step_page=step_cursor/PAGE_STEPS;follow_page=0;
+    }
+    dirty=1;
+   }
+   else if(rec&&k<PAGE_STEPS){step_cursor=step_page*PAGE_STEPS+k;notes[current_track][step_cursor]=notes[current_track][step_cursor]?0:(uint8_t)clamp(base_note+12*octave,1,127);dirty=1;}
+   else{key_notes[k]=clamp(KEY_FIRST_NOTE+k+12*octave+transpose-12,0,127);key_on[k]=1;post(1,1,key_notes[k],live_vel,page==SEQ&&bank==7?track_preset[current_track]:selected);dirty=1;}
   }
   if(key_released(k)&&key_on[k]){key_on[k]=0;post(0,1,key_notes[k],0,0);dirty=1;}
  }
@@ -202,6 +264,7 @@ void loop(void){
   else if((st&240)==176){if(d1==120||d1==123)panic=1;else if(d1==7)mix=d2;else if(d1==1)patches[selected].vib=d2;else if(d1==74)patches[selected].cutoff=d2;else if(d1==91)fx=d2;dirty=1;}
   else if((st&240)==192){selected=clamp(d1,0,PRESET_COUNT-1);dirty=1;}
  }
+ if(play&&follow_page&&!rec&&edit_pattern==active_pattern){uint8_t pg=step_view/PAGE_STEPS;if(step_page!=pg){step_page=pg;step_cursor=pg*PAGE_STEPS+(step_cursor%PAGE_STEPS);}}
  static uint32_t last_master=1024;uint32_t m=master_knob();if(m!=last_master){last_master=m;dirty=1;}
  if((dirty||play||voice_meter||meter_l||meter_r||page==HOME)&&millis()-last_draw>=100){last_draw=millis();last_step=step_view;draw();dirty=0;}
 }

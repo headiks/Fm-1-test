@@ -24,7 +24,7 @@ add('modelmark', 745, 15, 225, 22, 'FM-1 / DIGITAL SYNTH')
 const ops=['OP1','OP2','OP3','OP4','OP5','OP6','PIT','GLO','MONO','POLY','']
 const marks=[0,1,2,4,5,7,8,9,11,12,14]
 for(let i=0;i<marks.length;i++) add('oplabel', 36+12+(marks[i]+1)*56.5-24, 322, 48, 16, ops[i])
-const tips={'MASTER':'Hardware master volume','SELECT':'Select menu bank / HOME preset','PRESETS':'Select sound','ALGORITHM':'Track / EDIT engine','KNOB1':'Screen parameter 1','KNOB2':'Screen parameter 2','KNOB3':'Screen parameter 3','KNOB4':'Screen parameter 4','OCT-':'Octave down','OCT+':'Octave up','FX':'Effects; repeat to cycle banks; FX+REC captures USB','SEL':'Assign patch / next bank / execute pattern, song or project action','ENV':'ADSR envelope','LFO':'Rate, depth, wave and target','EDIT':'Sound engine, FM, filter, noise and drive','GLO':'Global mix, velocity, transpose and LED brightness','HOME':'Home / stop / panic','SAVE':'Save project when stopped; EDIT+SAVE resets sound','ARP':'Arpeggiator settings','SEQ':'Six pages: grid, step, mixer, pattern, song, project','PLAY':'Play / stop','REC':'Edit steps; FX+REC captures USB'}
+const tips={'MASTER':'Hardware master volume','SELECT':'Select menu bank / HOME preset','PRESETS':'Select sound','ALGORITHM':'Track / EDIT engine','KNOB1':'Screen parameter 1','KNOB2':'Screen parameter 2','KNOB3':'Screen parameter 3','KNOB4':'Screen parameter 4','OCT-':'Octave / SEQ page down','OCT+':'Octave / SEQ page up','FX':'Effects; repeat to cycle banks; FX+REC captures USB','SEL':'Assign patch / next bank / execute pattern, song or project action','ENV':'ADSR envelope','LFO':'Rate, depth, wave and target','EDIT':'Sound engine, FM, filter, noise and drive','GLO':'Global mix, velocity, transpose and LED brightness','HOME':'Home / stop / panic','SAVE':'Save project when stopped; EDIT+SAVE resets sound','ARP':'Arpeggiator settings','SEQ':'Eight pages: grid, step, mixer, pattern, song, project, pages, piano roll/drum staff','PLAY':'Play / stop','REC':'Edit steps; FX+REC captures USB'}
 knobs.forEach(k=>k.el.title=tips[k.el.getAttribute('aria-label')]||'')
 buttons.forEach(b=>b.title=tips[b.textContent]||'')
 const keys = []""",1)
@@ -50,7 +50,7 @@ function pointerUp(e) {""",1)
     h=h.replace('</head>','<link rel="stylesheet" href="skin.css"></head>')
     h=h.replace('<body>','<body><script>if(new URLSearchParams(location.search).has("embedded"))document.body.classList.add("embedded")</script><p class="preview-notice" style="text-align:center">DARK FM — C/WASM preview; firmware flashing disabled.</p>')
     h=h.replace('>Switch on</button>','>POWER</button>').replace('>Restart</button>','>RESET</button>').replace('>Forget settings</button>','>Clear settings</button>')
-    h=h.replace('<nav>','<nav><a href="../">FM-1</a><a href="../studio.html">Studio</a>')
+    h=h.replace('<nav>','<nav><a href="../">FM-1</a><a href="../studio.html">Studio</a><a href="../manual.html">Manual / RU</a>')
     f.write_text(h)
     (emulator/'LICENSE').write_text((foma/'LICENSE').read_text())
     shutil.copy(foma/'LICENSING.md',emulator/'LICENSING.md')

@@ -3,7 +3,9 @@
 #include "presets.h"
 #define NV 12
 #define TRACKS 4
-#define STEPS 16
+#define STEPS 64
+#define PAGE_STEPS 16
+#define STEP_PAGES 4
 #define PATTERNS 16
 #define PROJECTS 3
 #define CHAIN_MAX 16
@@ -30,12 +32,13 @@ static void update_rates(int i){
  envelope_rates[i][1]=8388352u/(1+p->decay*44);if(!envelope_rates[i][1])envelope_rates[i][1]=1;
  envelope_rates[i][2]=8388352u/(1+p->release*44);if(!envelope_rates[i][2])envelope_rates[i][2]=1;
 }
-typedef struct {Track tr[TRACKS];uint8_t note[TRACKS][STEPS],vel[TRACKS][STEPS],sound[TRACKS],bars;} Pattern;
+typedef struct {Track tr[TRACKS];uint8_t note[TRACKS][STEPS],vel[TRACKS][STEPS],sound[TRACKS],length;} Pattern;
 typedef struct {Pattern pat[PATTERNS];uint8_t chain[CHAIN_MAX],repeats[CHAIN_MAX],chain_len,song,saved_pattern,swing;uint16_t tempo;} Project;
 static Project projects[PROJECTS];
 static volatile uint8_t project_id, edit_pattern, active_pattern, queued_pattern=NONE, song_mode, song_pos, bar_view, repeat_view;
 static volatile uint8_t swing=0, step_cursor, base_note=53;
 static uint8_t chain_cursor, copy_target=1, pattern_action, project_target, project_action;
+static uint8_t step_page, follow_page=1, page_target, page_action, roll_oct=3;
 #define project (projects[project_id])
 #define edit (project.pat[edit_pattern])
 #define tracks (edit.tr)
@@ -45,7 +48,7 @@ static uint8_t chain_cursor, copy_target=1, pattern_action, project_target, proj
 static volatile uint8_t scope_pos, meter_l,meter_r, voice_meter, track_playhead[TRACKS], track_hit[TRACKS];
 static volatile int16_t scope[96];
 static uint8_t scope_div;
-static uint8_t bar_count, chain_repeat, seq_started;
+static uint8_t chain_repeat, seq_started;
 static volatile uint8_t delay_time=50, feedback=42, master_drive, width=64, crush, downsample=1, tremolo, trem_rate=4;
 static uint32_t effect_phase;static uint8_t hold_count;static int32_t held_sample;
 static volatile uint8_t live_vel=100, transpose=12, backlight=1;
@@ -59,11 +62,11 @@ static int arp_last=-1;
 static uint8_t arp_was_on;
 enum {HOME,EDIT,ENV,LFO,FX,GLO,ARP,SEQ,SMP};
 static uint8_t page,bank;
-static const char *engines[]={"FLUTE","BOW","CELLO","REED","PIANO","BASS","PAD","BELL","KICK","SNARE","HAT","NOISE","SAMPLE"};
+static const char *engines[]={"FLUTE","BOW","CELLO","REED","PIANO","BASS","PAD","BELL","KICK","SNARE","HAT","NOISE","SAMPLE","TOM","RIM","RIDE","CRASH","COWBELL","CLAP","SHAKER","OPENHAT"};
 static const char *pages[]={"HOME","EDIT","ENV","LFO","FX","GLOBAL","ARP","SEQ","SAMPLE"};
 static volatile uint16_t bpm=88;
 static const uint8_t default_sounds[TRACKS]={32,36,40,20};
-static const uint8_t default_notes[TRACKS][STEPS]={
+static const uint8_t default_notes[TRACKS][PAGE_STEPS]={
  {36,0,0,0,0,0,36,0,36,0,0,36,0,0,0,0},
  {0,0,0,0,38,0,0,0,0,0,0,0,38,0,0,0},
  {42,0,42,0,42,0,42,42,42,0,42,0,42,0,42,0},
@@ -102,6 +105,7 @@ static void on(uint8_t id,uint8_t note,uint8_t vel,uint8_t preset){
  for(int i=0;i<NV;i++){if(!voice[i].active){k=i;break;}if(voice[i].env<voice[k].env || (voice[i].env==voice[k].env&&voice[i].age>voice[k].age))k=i;}
  voice[k]=(Voice){.inc=note_inc(note),.vel=(int32_t)vel*258,.id=id,.note=note,.preset=preset,.active=1};
 }
+static int is_drum_engine(int e){return (e>=KICK&&e<=HAT)||(e>=TOM&&e<=ENGINE_MAX);}
 static int32_t render(Voice *v){
  const Patch *p=&patches[v->preset];
  uint32_t a=v->age++, ph=v->phase;
@@ -116,6 +120,7 @@ static int32_t render(Voice *v){
  int32_t lfo=p->lfo_wave==1?sq(lph):p->lfo_wave==2?saw(lph):sine(lph);
  if(p->vib&&p->lfo_target==0){int32_t bend=mul(lfo,p->vib*70);int32_t delta=mul((int32_t)(inc>>8),bend)*8;inc+=(uint32_t)delta;}
  if(p->engine==KICK)inc=note_inc(28)+(a<3500u? (3500u-a)*18000u:0);
+ if(p->engine==TOM&&a<3000u)inc+=(3000u-a)*8000u;
  if(p->engine==BASS&&a<1500u)inc+=(1500u-a)*6000u;
  v->phase+=inc;
  int32_t s=sine(ph+(uint32_t)(sine(ph*(uint32_t)p->ratio)*p->mod*64)),n=noise(),x=0, b=p->bright;
@@ -129,7 +134,14 @@ static int32_t render(Voice *v){
  case BELL:x=sine(ph+(uint32_t)(sine(ph*3u)*p->mod*256))/2+sine(ph*7u)/4+sine(ph*5u)/5;break;
  case KICK:x=s+mul(n,p->noise*100);break;
  case SNARE:x=mul(n,22000)+sine(ph*2u)/4;break;
- case HAT:x=(n-v->lp)/2+mul(sq(ph*11u)^sq(ph*7u),b*60);break;
+ case HAT:case OPENHAT:x=(n-v->lp)/2+mul(sq(ph*11u)^sq(ph*7u),b*60);break;
+ case TOM:x=s+mul(sine(ph*2u),b*65)+mul(n,p->noise*65);break;
+ case RIM:x=sine(ph*5u)/2+sine(ph*11u)/4+mul(n,12000);break;
+ case RIDE:x=mul(sq(ph*11u)^sq(ph*17u),12000)+sine(ph*13u)/4+(n-v->lp)/5;break;
+ case CRASH:x=(n-v->lp)/2+mul(sq(ph*23u)^sq(ph*17u),9000);break;
+ case COWBELL:x=sq(ph*3u)/3+sq(ph*5u)/3;break;
+ case CLAP:x=mul(n,a<800u?26000:a<1800u?15000:21000);break;
+ case SHAKER:x=mul(n-v->lp,10000)+mul(sine(ph*17u),b*30);break;
  case NOISE:x=n/2+mul(sine(ph*13u),p->mod*140);break;
  case SAMPLE: {
    uint32_t start=sample_len*sample_start/100,end=sample_len*sample_end/100,idx=v->pos>>16;
@@ -140,13 +152,13 @@ static int32_t render(Voice *v){
    break;
  }
  }
- if(p->engine!=NOISE&&p->engine!=HAT&&p->engine!=SNARE)x+=mul(n,p->noise*100);
+ if(p->engine!=NOISE&&!is_drum_engine(p->engine))x+=mul(n,p->noise*100);
  int coef=clamp(800+b*70+p->cutoff*155+(p->lfo_target==2?mul(lfo,p->vib*90):0),400,30000);
  int32_t res=mul(clip_q(v->lp-v->z),p->resonance*180);
  v->z=v->lp;v->lp=clip_q(v->lp+mul(clamp(x-v->lp+res,-65535,65535)/2,coef)*2);
  x=v->lp;
  if(p->lfo_target==1)x=mul(x,Q-mul((lfo+Q)/2,p->vib*220));
- if(p->engine==PIANO||p->engine==BELL||p->engine==KICK||p->engine==SNARE||p->engine==HAT){
+ if(p->engine==PIANO||p->engine==BELL||is_drum_engine(p->engine)){
   uint32_t life=(uint32_t)p->release*44u+100u;
   if(a>=life){v->active=0;return 0;}
   x=mul(clip_q(x),(int32_t)((life-a)*32767u/life));
@@ -167,7 +179,7 @@ static uint8_t arp_note(void){
  return (uint8_t)clamp(sorted[ix%arp_count]+12*(ix/arp_count),0,127);
 }
 static void activate_pattern(uint8_t p){
- active_pattern=p;bar_count=0;bar_view=0;
+ active_pattern=p;bar_view=0;
  for(int t=0;t<TRACKS;t++){off_track(32+t);track_step[t]=0;gate_count[t]=0;}
 }
 static void transport_start(void){
@@ -176,8 +188,6 @@ static void transport_start(void){
 }
 static void pattern_boundary(void){
  if(queued_pattern!=NONE){uint8_t q=queued_pattern;queued_pattern=NONE;activate_pattern(q);chain_repeat=0;repeat_view=0;return;}
- if(++bar_count<project.pat[active_pattern].bars){bar_view=bar_count;return;}
- bar_count=0;bar_view=0;
  if(song_mode){
   if(++chain_repeat>=project.repeats[song_pos]){
    chain_repeat=0;song_pos=(song_pos+1)%project.chain_len;
@@ -212,8 +222,9 @@ void audio(int32_t *out,uint32_t frames){
   }
   if(play){
    for(int t=0;t<TRACKS;t++)if(gate_count[t]&&!--gate_count[t])off_track(32+t);
-   if(count==0){uint8_t st=seq_step;step_view=st;
-    if(st==0){if(seq_started)pattern_boundary();seq_started=1;}
+   if(count==0){
+    if(seq_started&&(seq_step>=project.pat[active_pattern].length||(queued_pattern!=NONE&&!(seq_step%PAGE_STEPS)))){pattern_boundary();seq_step=0;}
+    uint8_t st=seq_step;step_view=st;bar_view=st/PAGE_STEPS;seq_started=1;
     const Pattern *p=&project.pat[active_pattern];
     uint32_t beat=(SAMPLE_RATE*60u)/(4u*bpm);
     count=beat+(st&1?-(int32_t)(beat*swing/100):(int32_t)(beat*swing/100));
@@ -223,7 +234,7 @@ void audio(int32_t *out,uint32_t frames){
      if(nt&&!p->tr[t].mute&&seq_rng%100<p->tr[t].chance){on(32+t,nt,p->vel[t][ts]*p->tr[t].level/127,p->sound[t]);gate_count[t]=count*p->tr[t].gate/100;track_hit[t]=p->vel[t][ts];}
      track_step[t]=(ts+1)%p->tr[t].length;
     }
-    seq_step=(st+1)&15;
+    seq_step=st+1;
    }count--;
   }
   int32_t sum=0;for(int i=0;i<NV;i++)if(voice[i].active)sum+=render(&voice[i])/5;
