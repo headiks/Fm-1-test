@@ -21,7 +21,8 @@ module.exports=async function buildManual(browser){
   await page.goto('http://127.0.0.1:8766/');
   await panel.waitFor();await frame.locator('#power').click();
   await frame.locator('#console').getByText(/firmware started|DARK FM.*started/i).waitFor({timeout:15000});
-  await btn('HOME');await shot('home');await panel.screenshot({path:path.join(out,'panel.png')});
+  await btn('HOME');await shot('home');
+  const sel=panel.getByRole('button',{name:'SEL',exact:true});await sel.click({button:'right'});await shot('shift');await btn('ENV');await sel.click({button:'right'});await page.waitForTimeout(170);await btn('HOME');await panel.screenshot({path:path.join(out,'panel.png')});
   for(const [name,files] of [['EDIT',['edit1','edit2','edit3']],['ENV',['env']],['LFO',['lfo']],['FX',['fx1','fx2','fx3']],['GLO',['glo']],['ARP',['arp1','arp2']]]){
    for(const file of files){await btn(name);await shot(file);}
    await btn('HOME');
@@ -33,7 +34,7 @@ module.exports=async function buildManual(browser){
   for(let t=0;t<4;t++){await knob('KNOB1','ArrowUp',48);if(t<3)await knob('ALGORITHM','ArrowUp');}
   await shot('grid');await btn('REC');
   for(let i=0;i<3;i++)await btn('OCT+');
-  await panel.locator('.key').nth(15).click({delay:140});await page.waitForTimeout(180);
+  await panel.locator('.key').nth(26).click({delay:140});await page.waitForTimeout(180);
   await shot('step');await btn('SEQ');await shot('mix');
   await btn('SEQ');await shot('pattern64');await btn('SEQ');await btn('SEL');await shot('song');
   await btn('SEQ');await shot('project');await btn('SEQ');await shot('pages');await btn('SEQ');await shot('roll');
@@ -42,7 +43,7 @@ module.exports=async function buildManual(browser){
   assert.notEqual(await screen.evaluate(c=>c.toDataURL()),rollBefore,'piano roll note entry changes firmware framebuffer');
   await knob('ALGORITHM','ArrowDown',3);
   for(let i=0;i<3;i++)await btn('OCT-');
-  await btn('REC');const drumBefore=await screen.evaluate(c=>c.toDataURL());await panel.locator('.key').nth(3).click({delay:140});await page.waitForTimeout(170);
+  await btn('REC');const drumBefore=await screen.evaluate(c=>c.toDataURL());await panel.locator('.key').nth(6).click({delay:140});await page.waitForTimeout(170);
   assert.notEqual(await screen.evaluate(c=>c.toDataURL()),drumBefore,'percussion hit changes firmware framebuffer');await btn('REC');await shot('drum');
   await btn('HOME');await btn('SAVE');await shot('save');
   await btn('FX');await btn('FX');await btn('FX');await btn('SEL');await shot('sample');
@@ -52,8 +53,8 @@ module.exports=async function buildManual(browser){
   assert.ok(images.length>=20&&images.every(i=>i.ok),'all real manual images load');
   assert.ok(await page.locator('.screen-lesson').count()>=20);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  const pdf=path.resolve('build/pages/DARK-FM-0.4-manual-ru.pdf');
-  await page.pdf({path:pdf,format:'A4',printBackground:true,preferCSSPageSize:true,displayHeaderFooter:true,headerTemplate:'<span></span>',footerTemplate:'<div style="width:100%;text-align:center;font-size:9px;color:#666">DARK FM 0.4 · <span class="pageNumber"></span> / <span class="totalPages"></span></div>',margin:{bottom:'15mm'}});
+  const pdf=path.resolve('build/pages/DARK-FM-0.5-manual-ru.pdf');
+  await page.pdf({path:pdf,format:'A4',printBackground:true,preferCSSPageSize:true,displayHeaderFooter:true,headerTemplate:'<span></span>',footerTemplate:'<div style="width:100%;text-align:center;font-size:9px;color:#666">DARK FM 0.5 · <span class="pageNumber"></span> / <span class="totalPages"></span></div>',margin:{bottom:'15mm'}});
   const bytes=await fs.readFile(pdf);assert.ok(bytes.length>100000&&bytes.subarray(0,4).toString()==='%PDF');
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   console.log('PASS illustrated Russian manual: '+captures.size+' real firmware frames, all images decoded, responsive HTML, PDF '+bytes.length+' bytes');

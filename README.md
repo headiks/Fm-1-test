@@ -2,7 +2,7 @@
 
 Экспериментальная рабочая станция для M-VAVE FM-1. Независимый проект, не связан с M-VAVE или артистом Хаски. Original sound design for dark experimental hip-hop and industrial electronics; no recordings, melodies or lyrics from existing tracks are bundled.
 
-**Status: source preview v0.4.0, NOT safe to flash.** Native GCC/UBSan tests and MIDI parser tests run locally; PI32v2 and WebAssembly builds require FOMA's Docker toolchain. Hardware testing is pending.
+**Status: source preview v0.5.0, NOT safe to flash.** Native GCC/UBSan tests and MIDI parser tests run locally; PI32v2 and WebAssembly builds require FOMA's Docker toolchain. Hardware testing is pending.
 
 ## Try / Попробовать
 
@@ -31,6 +31,9 @@ License: GPL-3.0-only. FOMA's hardware layer, SDK and dependencies retain their 
 The homepage hosts an interactive, responsive FM-1 panel with the upstream FOMA C/WASM emulation: 27 pads, 14 switches, 7 encoders plus master volume, original DARK FM skin, actual firmware display and audio. Press POWER, drag the knobs or use scrolling; on narrow phones, pan the panel horizontally. The expanded WebAudio editor remains at `studio.html`. The 240x240 display shows four-track velocity grids, playheads, stereo meters, pattern / song / project / page views, piano roll and percussion staff, ADSR and LFO previews, a live oscilloscope and sample waveform. The homepage mirrors the real framebuffer. All physical controls now have firmware actions; sample capture uses hardware USB input only. Flashing remains disabled in the preview.
 
 ### Illustrated Russian guide
-[Online manual](https://headiks.github.io/Fm-1-test/manual.html) · [PDF](https://headiks.github.io/Fm-1-test/DARK-FM-0.4-manual-ru.pdf). CI captures actual C/WASM screens and generates the PDF before deployment.
+[Online manual](https://headiks.github.io/Fm-1-test/manual.html) · [PDF](https://headiks.github.io/Fm-1-test/DARK-FM-0.5-manual-ru.pdf). CI captures actual C/WASM screens and generates the PDF before deployment.
 
 SEQ bank 8 edits every track in piano-roll or percussion-staff mode depending on its engine. Codes: BD SD CP RS CH OH SH TM RD CY CB. Eight additional percussion engines are available via EDIT engine selection; the 49 original patch slots retain their indices. Each track remains monophonic with a single assigned patch. Dense projects may exceed compressed flash capacity; SAVE refuses instead of overwriting the last stored snapshot.
+
+### 0.5 performance controls
+16 natural keys map to steps, black keys to editor commands, hold SEL for direct pages, track assignment and coarse edits. Held-step editing and single-step undo/redo. Browser shortcut bar sends actual hardware chords to WASM. Settings format unchanged.

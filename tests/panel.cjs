@@ -48,7 +48,7 @@ const assert=require('node:assert/strict');
   await panel.getByRole('button',{name:'REC',exact:true}).click({delay:180});
   await page.waitForTimeout(200);
   const rec=await image();
-  await panel.locator('.key').nth(1).click({delay:180});await page.waitForTimeout(200);
+  await panel.locator('.key').nth(2).click({delay:180});await page.waitForTimeout(200);
   assert.notEqual(await image(),rec,'REC toggles step on C screen');
   await panel.getByRole('button',{name:'HOME',exact:true}).click({delay:180});
   await page.waitForTimeout(200);
@@ -57,7 +57,7 @@ const assert=require('node:assert/strict');
   const seq=panel.getByRole('button',{name:'SEQ',exact:true});
   for(let i=0;i<4;i++){await seq.click({delay:140});await page.waitForTimeout(140);}
   const patterns=await image();
-  await panel.locator('.key').nth(1).click({delay:180});await page.waitForTimeout(250);
+  await panel.locator('.key').nth(2).click({delay:180});await page.waitForTimeout(250);
   assert.notEqual(await image(),patterns,'pattern pad selects another C pattern');
   const pat=await image();await seq.click({delay:180});await page.waitForTimeout(200);
   assert.notEqual(await image(),pat,'song page differs from pattern grid');
@@ -68,6 +68,9 @@ const assert=require('node:assert/strict');
   const projects=await image();await frame.getByRole('slider',{name:'KNOB1',exact:true}).press('ArrowUp');await page.waitForTimeout(200);
   assert.notEqual(await image(),projects,'project slot selection changes screen');
   await panel.getByRole('button',{name:'SEL',exact:true}).click({delay:180});await page.waitForTimeout(200);
+  // Web shortcut sends the actual SEL+SEQ chord through the C/WASM input path.
+  const beforeQuick=await image();await frame.getByRole('button',{name:'ROLL / DRUM',exact:true}).click();await page.waitForTimeout(350);
+  assert.notEqual(await image(),beforeQuick,'one-click shortcut changes firmware screen');
   await page.locator('#mirror-status.ready').waitFor();
   assert.ok(await page.locator('#screen-mirror').evaluate(c=>c.getContext('2d').getImageData(8,8,1,1).data[3]===255));
   // Mirror must be the same framebuffer, compare RGB bytes at several coordinates.

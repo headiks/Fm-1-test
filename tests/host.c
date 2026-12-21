@@ -34,7 +34,8 @@ const int32_t *audio_in(void){return input;}
 static int32_t block[512];
 static long energy(void){long s=0;memset(block,0,sizeof(block));audio(block,256);for(int i=0;i<512;i++){assert(block[i]>=-32767&&block[i]<=32767);s+=abs(block[i]);}return s;}
 static void tick(void){now+=101;loop();pressed=kp=kr=0;}
-static void press(int b){pressed=1u<<b;tick();}
+static void press(int b){uint32_t prev=held;held|=1u<<b;pressed=1u<<b;tick();held=prev;tick();}
+static void keytap(int k){kp=1u<<k;tick();kr=1u<<k;tick();}
 static void turn(int e,int n){turns[e]=n;tick();}
 static void check_controls(void){
  press(BTN_HOME);turn(ENC_PRESETS,-100);assert(selected==0);turn(ENC_SELECT,1);assert(selected==1);
@@ -52,7 +53,7 @@ static void check_controls(void){
  press(BTN_ARP);turn(ENC_KNOB1,1);turn(ENC_KNOB4,1);assert(arp_on&&arp_oct==2);energy();kp=1;tick();energy();assert(arp_count==1&&arp_last>=0);kr=1;tick();energy();assert(!arp_count);
  turn(ENC_KNOB1,-1);energy();
  press(BTN_SEQ);turn(ENC_KNOB1,-4);turn(ENC_KNOB2,10);turn(ENC_KNOB3,-25);turn(ENC_KNOB4,-10);assert(tracks[1].length==12&&swing==10&&tracks[1].chance==75&&tracks[1].gate==65);
- press(BTN_REC);assert(rec&&bank==1);kp=1u<<2;tick();assert(notes[1][2]!=0&&step_cursor==2);
+ press(BTN_REC);assert(rec&&bank==1);keytap(white_keys[2]);assert(notes[1][2]!=0&&step_cursor==2);
  turn(ENC_KNOB2,2);turn(ENC_KNOB3,-10);assert(notes[1][2]==base_note+2&&velocity[1][2]==90);
  press(BTN_PLAY);assert(play);press(BTN_SAVE);assert(saved_status==2);press(BTN_HOME);assert(!play&&!rec);press(BTN_SAVE);assert(saved_status==1);
  patches[1].attack=1;tracks[1].length=16;crush=0;restore();validate();assert(patches[1].attack==a+5&&tracks[1].length==12&&crush==8);
@@ -70,7 +71,7 @@ static void check_projects(void){
  // Editing a different pattern does not change playing pattern; pad launch is quantized.
  press(BTN_PLAY);energy();assert(active_pattern==1);
  turn(ENC_KNOB1,1);assert(edit_pattern==2&&active_pattern==1);
- kp=1u<<2;tick();assert(queued_pattern==2&&active_pattern==1);
+ keytap(white_keys[2]);assert(queued_pattern==2&&active_pattern==1);
  boundary();assert(active_pattern==2&&queued_pattern==NONE);
  press(BTN_HOME);energy();page=SEQ;bank=3;copy_target=5;pattern_action=1;press(BTN_SEL);
  assert(project.pat[5].note[0][0]==edit.note[0][0]&&project.pat[5].tr[2].mute==edit.tr[2].mute);
@@ -110,7 +111,7 @@ static void check_64(void){
  edit.length=7;for(int i=0;i<9;i++){count=0;energy();assert(step_view<7);}
  press(BTN_HOME);energy();edit.length=64;
  press(BTN_REC);for(int i=0;i<3;i++)press(BTN_OCT_UP);assert(step_page==3);
- kp=1u<<14;tick();assert(notes[0][62]!=0&&step_cursor==62);
+ keytap(white_keys[14]);assert(notes[0][62]!=0&&step_cursor==62);
  turn(ENC_KNOB1,1);assert(step_cursor==63&&step_page==3);
  press(BTN_HOME);page=SEQ;bank=6;page_target=1;page_action=0;press(BTN_SEL);assert(notes[0][31]==48&&velocity[0][31]==87);
  page_action=1;press(BTN_SEL);assert(!notes[0][63]&&notes[0][31]==48);
@@ -132,10 +133,30 @@ static void check_roll(void){
  press(BTN_HOME);project_open(0);page=SEQ;bank=7;current_track=3;track_preset[3]=16;step_cursor=48;step_page=3;roll_oct=3;follow_page=0;
  press(BTN_REC);assert(rec&&bank==7);kp=1;tick();assert(notes[3][48]==53&&step_cursor==49);kr=1;tick();
  press(BTN_REC);assert(!rec);press(BTN_SEL);assert(notes[3][49]==48);
- current_track=0;track_preset[0]=41;patch_default(41);assert(drum_engine(0)&&!strcmp(drum_code(0),"OH")&&drum_note(0)==46);press(BTN_REC);kp=1u<<15;tick();assert(notes[0][63]==46);kp=1u<<15;tick();assert(!notes[0][63]);draw();
+ current_track=0;track_preset[0]=41;patch_default(41);assert(drum_engine(0)&&!strcmp(drum_code(0),"OH")&&drum_note(0)==46);press(BTN_REC);keytap(white_keys[15]);assert(notes[0][63]==46);keytap(white_keys[15]);assert(!notes[0][63]);draw();
  press(BTN_HOME);energy();
  patch_default(0);mix=100;master_drive=0;fx=0;crush=0;downsample=1;for(int e=TOM;e<=ENGINE_MAX;e++){patches[0].engine=e;patches[0].attack=1;patches[0].release=180;patches[0].level=110;update_rates(0);panic=1;energy();post(1,1,45,110,0);long sum=0;for(int i=0;i<8;i++)sum+=energy();assert(sum>1000);}
  puts("PASS: piano roll step input, percussion staff toggles, CH/OH and extended drum engines");
+}
+static void check_navigation(void){
+ press(BTN_HOME);project_open(0);current_track=0;pattern_init(&edit);edit.length=64;tracks[0].length=64;patch_default(32);track_preset[0]=32;
+ // SEL is a modifier on hold, not an accidental patch assignment or action.
+ selected=16;held=1u<<BTN_SEL;pressed=held;tick();assert(shift_down&&track_preset[0]==32);
+ press(BTN_SEQ);assert(page==SEQ&&bank==7&&!rec);held=0;tick();assert(!shift_down&&notes[0][0]==0&&track_preset[0]==32);
+ held=1u<<BTN_SEL;pressed=held;tick();press(BTN_ENV);held=0;tick();assert(bank==1);
+ press(BTN_REC);assert(rec);for(int i=0;i<16;i++){assert(white_step(white_keys[i])==i);keytap(white_keys[i]);assert(notes[0][i]==36);}
+ // Black keys aren't notes in grid mode: page, track, mute, clear, audition, follow, undo.
+ keytap(black_keys[1]);assert(step_page==1);
+ keytap(white_keys[15]);assert(notes[0][31]==36);
+ kp=1u<<white_keys[15];tick();assert(pad_active());turn(ENC_KNOB2,-10);assert(velocity[0][31]==90);kr=1u<<white_keys[15];tick();assert(notes[0][31]==36&&velocity[0][31]==90);
+ keytap(black_keys[8]);assert(notes[0][31]==36&&velocity[0][31]==100);
+ keytap(black_keys[5]);assert(!notes[0][31]);keytap(black_keys[8]);assert(notes[0][31]==36);
+ keytap(black_keys[3]);assert(current_track==1);keytap(black_keys[4]);assert(tracks[1].mute);
+ // Shift + white jumps cursor without toggling any note; shift+presets directly assigns.
+ held=1u<<BTN_SEL;pressed=held;tick();keytap(white_keys[4]);assert(step_cursor==20&&!notes[1][20]);turn(ENC_PRESETS,1);assert(track_preset[1]==37);held=0;tick();assert(bank==1&&notes[1][20]==0);
+ press(BTN_PLAY);energy();held=1u<<BTN_SEL;pressed=held;tick();press(BTN_HOME);held=0;tick();assert(page==HOME&&play);
+ press(BTN_HOME);assert(!play);
+ puts("PASS: physical white/black keys, deferred SEL, direct pages, held step edit, undo, mute, live navigation");
 }
 int main(void){
  setup();
@@ -158,4 +179,5 @@ int main(void){
  check_projects();
  check_64();
  check_roll();
+ check_navigation();
 }

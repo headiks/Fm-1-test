@@ -12,3 +12,6 @@ Feature references: [Lunar manual / credits](https://ip2k.github.io/lunar-modula
 
 ## 0.3 arrangement and visual design
 References: [SLOOP control guide](https://les.audio/guides/m-vave-fm-1/firmware/sloop) (track overview and visualiser), [Elektron Digitakt manual](https://elektron.se/wp-content/uploads/2026/09/Digitakt-User-Manual_ENG_OS1.53_260909.pdf) (pattern occupancy, pending pattern change, chains). The color system, UI layout and C implementation are original DARK FM, no firmware assets copied.
+
+## 0.5 workflow study
+[Lunar panel tour](https://ip2k.github.io/lunar-modulator/manual/03-panel-tour.html), [Lunar sequencer](https://ip2k.github.io/lunar-modulator/manual/07-sequencer.html), [Optimist shortcuts](https://w0ts.github.io/optimist/webapp/manual/shortcuts.html), [Optimist sequencer](https://w0ts.github.io/optimist/webapp/manual/sequencer.html). Adopted general interaction patterns: white keys for steps, secondary functions on held modifiers, contextual knob edits and fast navigation. Original DARK FM implementation, no upstream code or visual assets copied.
