@@ -5,7 +5,10 @@ const assert=require('node:assert/strict');
  try{
  const p=await b.newPage({viewport:{width:1280,height:900}});
  const errs=[];p.on('pageerror',e=>errs.push(e.message));
- await p.goto('http://127.0.0.1:8765');
+ await p.goto('http://127.0.0.1:8765/');
+ await p.locator('#device-frame').waitFor({state:'attached'});
+ await p.locator('#device-message').waitFor({state:'visible'});
+ await p.goto('http://127.0.0.1:8765/studio.html');
  await p.locator('#preset option').last().waitFor({state:'attached'});
  assert.equal(await p.locator('#preset option').count(),49);
  await p.locator('#start').click();

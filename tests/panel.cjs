@@ -1,0 +1,44 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']});
+ try{
+  const page=await browser.newPage({viewport:{width:1280,height:1000}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:8766/');
+  const frame=page.frameLocator('#device-frame');
+  const panel=frame.locator('#device');
+  await panel.waitFor();
+  assert.equal(await panel.locator('.key').count(),27);
+  assert.equal(await panel.locator('.btn').count(),14);
+  assert.equal(await panel.locator('.knob').count(),8);
+  await frame.locator('#power').click();
+  await frame.locator('#console').getByText(/firmware started|DARK FM.*started/i).waitFor({timeout:15000});
+  const screen=frame.locator('#screen');
+  const image=()=>screen.evaluate(el=>el.toDataURL());
+  await page.waitForTimeout(300);
+  const old=await image();
+  const select=frame.getByRole('slider',{name:'PRESETS',exact:true});
+  await select.press('ArrowUp');
+  await page.waitForTimeout(350);
+  assert.notEqual(await image(),old,'physical preset encoder must change C/WASM screen');
+  const key=panel.locator('.key').first();
+  const rect=await key.boundingBox();await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);await page.mouse.down();
+  assert.ok(await key.evaluate(e=>e.classList.contains('held')));
+  await page.waitForTimeout(150);await page.mouse.up();
+  assert.equal(await key.evaluate(e=>e.classList.contains('held')),false);
+  let before=await image();
+  await panel.getByRole('button',{name:'PLAY',exact:true}).click({delay:200});
+  await page.waitForTimeout(400);
+  assert.notEqual(await image(),before,'PLAY button must affect firmware');
+  await panel.getByRole('button',{name:'HOME',exact:true}).click({delay:200});
+  await page.waitForTimeout(250);
+  await page.screenshot({path:'panel-desktop.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:'panel-mobile.png',fullPage:true});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.ok(await page.locator('#device-scroll').evaluate(e=>e.scrollWidth>e.clientWidth));
+  assert.deepEqual(errors,[]);
+  console.log('PASS actual C/WASM panel: power, 27 keys, 14 buttons, 8 knobs, encoder display update, key hold/release, playback and mobile');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

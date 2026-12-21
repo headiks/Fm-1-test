@@ -46,14 +46,29 @@ jobs:
       - name: Stage browser-only emulator and source
         if: always()
         run: python3 tools/stage-site.py
+      - name: Test full FM-1 C/WASM panel
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory build/pages &
+          server=$!
+          trap 'kill $server' EXIT
+          node tests/panel.cjs
       - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: panel-screenshots
+          path: |
+            panel-desktop.png
+            panel-mobile.png
+      - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: pages-preview
           path: build/pages
   pages:
-    # Browser preview remains publishable even if target compilation fails.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && always() && needs.test.result == 'success'
+    # Deploy only a preview that passed both browser and firmware-panel tests.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [test, hardware]
     runs-on: ubuntu-latest
     permissions:
@@ -68,7 +83,6 @@ jobs:
       - run: python3 tools/stage-site.py
       - name: Retrieve emulator if built
         uses: actions/download-artifact@v4
-        continue-on-error: true
         with:
           name: pages-preview
           path: build/pages

@@ -25,3 +25,7 @@ python3 tools/stage-site.py # preview, excludes all .fwsc
 Windows: use WSL with Docker Desktop integration. FOMA pinned to 885100f027356014b42a1d9c7d9902eb3ac41801. Do not change the chip's bootloader. The provisional product identity FM-1_96 must be checked for collisions before any installation. The workflow retains a candidate package only as an Actions artifact; not a release. See [release gate](docs/RELEASE-GATE.md).
 
 License: GPL-3.0-only. FOMA's hardware layer, SDK and dependencies retain their respective licenses; see [upstream](docs/UPSTREAM.md). The project does not ship third-party music.
+
+### Virtual FM-1 panel
+
+The homepage hosts an interactive, responsive FM-1 panel with the upstream FOMA C/WASM emulation: 27 pads, 14 switches, 7 encoders plus master volume, original DARK FM skin, actual firmware display and audio. Press POWER, drag the knobs or use scrolling; on narrow phones, pan the panel horizontally. The expanded WebAudio editor remains at `studio.html`. Firmware features not yet implemented are intentionally identified as reserved. Flashing remains disabled in the preview.
