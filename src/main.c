@@ -59,6 +59,13 @@ static uint8_t key_notes[27],key_on[27];
 static uint32_t last_draw;
 static uint8_t last_step=255;
 static int clamp(int x,int a,int b){return x<a?a:x>b?b:x;}
+/* Prevent PI32v2 compiler saturation folding from emitting ROM-address literals. */
+static __attribute__((noinline)) int32_t clip_q(int32_t x){
+ #if !defined(__wasm__)
+ __asm__ volatile("" : "+r"(x));
+#endif
+ return clamp(x,-Q,Q);
+}
 static int32_t mul(int32_t x,int32_t y){return (x*y)/32768;}
 static int32_t noise(void){rnd^=rnd<<13;rnd^=rnd>>17;rnd^=rnd<<5;return (int32_t)(rnd>>16)-32768;}
 static int32_t sq(uint32_t p){return p&0x80000000u? -Q:Q;}
@@ -119,16 +126,16 @@ static int32_t render(Voice *v){
  }
  if(p->engine!=NOISE&&p->engine!=HAT&&p->engine!=SNARE)x+=mul(n,p->noise*100);
  int coef=clamp(800+b*70+p->cutoff*155+(p->lfo_target==2?mul(lfo,p->vib*90):0),400,30000);
- int32_t res=mul(clamp(v->lp-v->z,-Q,Q),p->resonance*180);
- v->z=v->lp;v->lp=clamp(v->lp+mul(clamp(x-v->lp+res,-65535,65535)/2,coef)*2,-Q,Q);
+ int32_t res=mul(clip_q(v->lp-v->z),p->resonance*180);
+ v->z=v->lp;v->lp=clip_q(v->lp+mul(clamp(x-v->lp+res,-65535,65535)/2,coef)*2);
  x=v->lp;
  if(p->lfo_target==1)x=mul(x,Q-mul((lfo+Q)/2,p->vib*220));
  if(p->engine==PIANO||p->engine==BELL||p->engine==KICK||p->engine==SNARE||p->engine==HAT){
   uint32_t life=(uint32_t)p->release*44u+100u;
   if(a>=life){v->active=0;return 0;}
-  x=mul(clamp(x,-Q,Q),(int32_t)((life-a)*256u/life*127u));
+  x=mul(clip_q(x),(int32_t)((life-a)*32767u/life));
  }
- x=clamp(x,-Q,Q);x=clamp(x+x*p->drive/64,-Q,Q);
+ x=clip_q(x);x=clip_q(x+x*p->drive/64);
  return mul(mul(mul(x,v->env/256),v->vel),p->level*258);
 }
 static void arp_event(Event e){
@@ -182,8 +189,8 @@ void audio(int32_t *out,uint32_t frames){
    }count--;
   }
   int32_t sum=0;for(int i=0;i<NV;i++)if(voice[i].active)sum+=render(&voice[i])/5;
-  int32_t dry=clamp(sum,-Q,Q);
-  dry=clamp(dry+dry*master_drive/64,-Q,Q);
+  int32_t dry=clip_q(sum);
+  dry=clip_q(dry+dry*master_drive/64);
   if(!hold_count){held_sample=(dry/(1<<crush))*(1<<crush);hold_count=downsample;}
   hold_count--;dry=held_sample;
   effect_phase+=(uint32_t)(trem_rate+1)*97391u;
@@ -191,9 +198,9 @@ void audio(int32_t *out,uint32_t frames){
   uint32_t distance=1+(uint32_t)delay_time*(DELAY_CAP-1)/100;
   uint32_t tap=delay_pos+DELAY_CAP-distance;if(tap>=DELAY_CAP)tap-=DELAY_CAP;
   int32_t wet=delay[tap];
-  delay[delay_pos]=(int16_t)clamp(dry/2+wet*feedback/128,-Q,Q);if(++delay_pos>=DELAY_CAP)delay_pos=0;
-  int32_t l=clamp(dry+wet*fx/128,-Q,Q)*mix/128;
-  int32_t r=clamp(dry+wet*fx*(128-width)/16384,-Q,Q)*mix/128;
+  delay[delay_pos]=(int16_t)clip_q(dry/2+wet*feedback/128);if(++delay_pos>=DELAY_CAP)delay_pos=0;
+  int32_t l=clip_q(dry+wet*fx/128)*mix/128;
+  int32_t r=clip_q(dry+wet*fx*(128-width)/16384)*mix/128;
   out[f*2]+=l;out[f*2+1]+=r;
  }
 }
