@@ -99,9 +99,10 @@ static void save(void){
  snapshot.slot=project_id;snapshot.follow=follow_page;
  int size=encode_projects();
  if(size<0){saved_status=4;return;}
- snapshot.used=size;storage_used=sizeof(LegacySettings)+4+size;
+ snapshot.used=size;
  for(unsigned i=size;i<sizeof(snapshot.data);i++)snapshot.data[i]=0;
  saved_status=settings_save(&snapshot,sizeof(snapshot))?3:1;
+ if(saved_status==1)storage_used=sizeof(LegacySettings)+4+size;
 }
 static void migrate_pattern(Pattern *d,const OldPattern *p){
  pattern_init(d);d->length=clamp(p->bars,1,4)*PAGE_STEPS;
