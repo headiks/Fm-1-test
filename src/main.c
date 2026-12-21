@@ -61,10 +61,8 @@ static uint8_t last_step=255;
 static int clamp(int x,int a,int b){return x<a?a:x>b?b:x;}
 /* Prevent PI32v2 compiler saturation folding from emitting ROM-address literals. */
 static __attribute__((noinline)) int32_t clip_q(int32_t x){
- #if !defined(__wasm__)
- __asm__ volatile("" : "+r"(x));
-#endif
- return clamp(x,-Q,Q);
+ volatile int32_t sample=x;
+ return clamp(sample,-Q,Q);
 }
 static int32_t mul(int32_t x,int32_t y){return (x*y)/32768;}
 static int32_t noise(void){rnd^=rnd<<13;rnd^=rnd>>17;rnd^=rnd<<5;return (int32_t)(rnd>>16)-32768;}
