@@ -48,7 +48,7 @@ const assert=require('node:assert/strict');
   await panel.getByRole('button',{name:'REC',exact:true}).click({delay:180});
   await page.waitForTimeout(200);
   const rec=await image();
-  await panel.locator('.key').nth(2).click({delay:180});await page.waitForTimeout(200);
+  await panel.locator('.key.white').nth(1).click({delay:180});await page.waitForTimeout(200);
   assert.notEqual(await image(),rec,'REC toggles step on C screen');
   await panel.getByRole('button',{name:'HOME',exact:true}).click({delay:180});
   await page.waitForTimeout(200);
@@ -57,7 +57,7 @@ const assert=require('node:assert/strict');
   const seq=panel.getByRole('button',{name:'SEQ',exact:true});
   for(let i=0;i<4;i++){await seq.click({delay:140});await page.waitForTimeout(140);}
   const patterns=await image();
-  await panel.locator('.key').nth(2).click({delay:180});await page.waitForTimeout(250);
+  await panel.locator('.key.white').nth(1).click({delay:180});await page.waitForTimeout(250);
   assert.notEqual(await image(),patterns,'pattern pad selects another C pattern');
   const pat=await image();await seq.click({delay:180});await page.waitForTimeout(200);
   assert.notEqual(await image(),pat,'song page differs from pattern grid');

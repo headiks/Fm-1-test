@@ -152,6 +152,7 @@ static const uint8_t white_keys[16]={0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26};
 static const uint8_t black_keys[11]={1,3,5,8,10,13,15,17,20,22,25};
 static int white_step(int k){for(int i=0;i<16;i++)if(white_keys[i]==k)return i;return -1;}
 static int black_command(int k){for(int i=0;i<11;i++)if(black_keys[i]==k)return i;return -1;}
+static uint32_t shift_since;
 static uint8_t shift_down,shift_used,pad_key=NONE,pad_edited,pad_project,pad_pattern,pad_track,pad_step;
 static struct {uint8_t valid,slot,pattern,track,step,note,vel;} undo_step;
 static int step_context(void){return page==SEQ&&(bank<3||bank==7);}
@@ -272,8 +273,8 @@ static void sel_tap(void){
 static void jump_seq(int b){page=SEQ;bank=b;rec=0;pad_key=NONE;saved_status=0;message=MSG_NONE;if(b==7)roll_fit();dirty=1;}
 void loop(void){
  int shift=button_held(BTN_SEL)||button_pressed(BTN_SEL);
- if(shift&&!shift_down){shift_down=1;shift_used=0;dirty=1;}
- if(!shift&&shift_down){shift_down=0;if(!shift_used)sel_tap();dirty=1;}
+ if(shift&&!shift_down){shift_down=1;shift_used=0;shift_since=millis();dirty=1;}
+ if(!shift&&shift_down){shift_down=0;if(!shift_used&&millis()-shift_since<350)sel_tap();dirty=1;}
  int n=encoder(ENC_PRESETS);
  if(n){if(shift){shift_used=1;selected=clamp(track_preset[current_track]+n,0,PRESET_COUNT-1);track_preset[current_track]=selected;}else selected=clamp(selected+n,0,PRESET_COUNT-1);dirty=1;}
  n=encoder(ENC_SELECT);if(n){if(shift)shift_used=1;pad_key=NONE;if(page==HOME)selected=clamp(selected+n,0,PRESET_COUNT-1);else bank=clamp(bank+n,0,banks()-1);if(page==SEQ&&bank>=3&&bank!=7)rec=0;message=MSG_NONE;dirty=1;}

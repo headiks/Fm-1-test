@@ -141,7 +141,7 @@ static void check_roll(void){
 static void check_navigation(void){
  press(BTN_HOME);project_open(0);current_track=0;pattern_init(&edit);edit.length=64;tracks[0].length=64;patch_default(32);track_preset[0]=32;
  // SEL is a modifier on hold, not an accidental patch assignment or action.
- selected=16;held=1u<<BTN_SEL;pressed=held;tick();assert(shift_down&&track_preset[0]==32);
+ selected=16;held=1u<<BTN_SEL;pressed=held;tick();assert(shift_down&&track_preset[0]==32);for(int i=0;i<4;i++)tick();held=0;tick();assert(track_preset[0]==32);held=1u<<BTN_SEL;pressed=held;tick();
  press(BTN_SEQ);assert(page==SEQ&&bank==7&&!rec);held=0;tick();assert(!shift_down&&notes[0][0]==0&&track_preset[0]==32);
  held=1u<<BTN_SEL;pressed=held;tick();press(BTN_ENV);held=0;tick();assert(bank==1);
  press(BTN_REC);assert(rec);for(int i=0;i<16;i++){assert(white_step(white_keys[i])==i);keytap(white_keys[i]);assert(notes[0][i]==36);}

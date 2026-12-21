@@ -34,7 +34,7 @@ module.exports=async function buildManual(browser){
   for(let t=0;t<4;t++){await knob('KNOB1','ArrowUp',48);if(t<3)await knob('ALGORITHM','ArrowUp');}
   await shot('grid');await btn('REC');
   for(let i=0;i<3;i++)await btn('OCT+');
-  await panel.locator('.key').nth(26).click({delay:140});await page.waitForTimeout(180);
+  await panel.locator('.key.white').nth(15).click({delay:140});await page.waitForTimeout(180);
   await shot('step');await btn('SEQ');await shot('mix');
   await btn('SEQ');await shot('pattern64');await btn('SEQ');await btn('SEL');await shot('song');
   await btn('SEQ');await shot('project');await btn('SEQ');await shot('pages');await btn('SEQ');await shot('roll');
@@ -43,7 +43,7 @@ module.exports=async function buildManual(browser){
   assert.notEqual(await screen.evaluate(c=>c.toDataURL()),rollBefore,'piano roll note entry changes firmware framebuffer');
   await knob('ALGORITHM','ArrowDown',3);
   for(let i=0;i<3;i++)await btn('OCT-');
-  await btn('REC');const drumBefore=await screen.evaluate(c=>c.toDataURL());await panel.locator('.key').nth(6).click({delay:140});await page.waitForTimeout(170);
+  await btn('REC');const drumBefore=await screen.evaluate(c=>c.toDataURL());await panel.locator('.key.white').nth(3).click({delay:140});await page.waitForTimeout(170);
   assert.notEqual(await screen.evaluate(c=>c.toDataURL()),drumBefore,'percussion hit changes firmware framebuffer');await btn('REC');await shot('drum');
   await btn('HOME');await btn('SAVE');await shot('save');
   await btn('FX');await btn('FX');await btn('FX');await btn('SEL');await shot('sample');
