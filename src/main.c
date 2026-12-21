@@ -118,7 +118,9 @@ void audio(int32_t *out,uint32_t frames){
   int32_t sum=0;for(int i=0;i<NV;i++)if(voice[i].active)sum+=render(&voice[i])/5;
   int32_t dry=clamp(sum,-Q,Q);int32_t wet=delay[delay_pos];
   delay[delay_pos]=(int16_t)clamp(dry/2+wet/3,-Q,Q);if(++delay_pos>=DELAY_CAP)delay_pos=0;
-  int32_t y=clamp((dry+wet*fx/127)*mix/127,-Q,Q);
+  /* Keep division power-of-two and clamp before master scaling; avoids PI32v2 ROM-range constants from saturation folding. */
+  int32_t mixed=clamp(dry+wet*fx/128,-Q,Q);
+  int32_t y=mixed*mix/128;
   out[f*2]+=y;out[f*2+1]+=y;
  }
 }
